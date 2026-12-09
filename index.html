@@ -782,39 +782,39 @@ document.getElementById('btnFirebaseSetup').addEventListener('click', () => {
       <div class="form-grid" style="gap:10px">
         <div class="field full">
           <label>Firebase API Key <span style="color:#f87171">*</span></label>
-          <input id="fbApiKey" type="text" value="${esc(cfg.apiKey||'')}"
+          <input id="fbApiKey" type="text" value="${esc(cfg.apiKey||'AIzaSyA8p95tarnilx15MxWhC7rX31sjBWKLrB0')}"
             placeholder="AIzaSy..." autocomplete="off">
           <span class="hint">From Firebase console → Project settings → Your apps → SDK setup and configuration</span>
         </div>
         <div class="field full">
           <label>Project ID <span style="color:#f87171">*</span></label>
-          <input id="fbProjectId" type="text" value="${esc(cfg.projectId||'')}"
+          <input id="fbProjectId" type="text" value="${esc(cfg.projectId||'examsuite-theta')}"
             placeholder="my-examsuite-12345">
         </div>
         <div class="field full">
           <label>Realtime Database URL <span style="color:#f87171">*</span></label>
-          <input id="fbDatabaseURL" type="text" value="${esc(cfg.databaseURL||'')}"
+          <input id="fbDatabaseURL" type="text" value="${esc(cfg.databaseURL||'https://examsuite-theta-default-rtdb.firebaseio.com')}"
             placeholder="https://my-examsuite-12345-default-rtdb.firebaseio.com">
-          <span class="hint">Build → Realtime Database → copy the URL at the top</span>
+          <span class="hint">Build → Realtime Database → copy the URL at the top. <b>If you haven't created a database yet:</b> go to Firebase console → Build → Realtime Database → Create Database → Start in test mode → US region → then copy the URL.</span>
         </div>
         <div class="field">
           <label>Auth Domain</label>
-          <input id="fbAuthDomain" type="text" value="${esc(cfg.authDomain||'')}"
+          <input id="fbAuthDomain" type="text" value="${esc(cfg.authDomain||'examsuite-theta.firebaseapp.com')}"
             placeholder="my-examsuite.firebaseapp.com">
         </div>
         <div class="field">
           <label>Storage Bucket (for file uploads)</label>
-          <input id="fbStorageBucket" type="text" value="${esc(cfg.storageBucket||'')}"
+          <input id="fbStorageBucket" type="text" value="${esc(cfg.storageBucket||'examsuite-theta.firebasestorage.app')}"
             placeholder="my-examsuite.appspot.com">
         </div>
         <div class="field">
           <label>Messaging Sender ID</label>
-          <input id="fbMessagingSenderId" type="text" value="${esc(cfg.messagingSenderId||'')}"
+          <input id="fbMessagingSenderId" type="text" value="${esc(cfg.messagingSenderId||'959782684552')}"
             placeholder="123456789012">
         </div>
         <div class="field">
           <label>App ID</label>
-          <input id="fbAppId" type="text" value="${esc(cfg.appId||'')}"
+          <input id="fbAppId" type="text" value="${esc(cfg.appId||'1:959782684552:web:07c6562a328e3d18165c3d')}"
             placeholder="1:123456789:web:abc123">
         </div>
       </div>

@@ -247,7 +247,7 @@ document.getElementById('btnAddRoom').addEventListener('click',()=>{
     const cols=Number(document.getElementById('arCols').value);
     const rows=Math.min(12,Math.max(1,Number(document.getElementById('arRows').value)||6));
     const cap=Number(document.getElementById('arCap').value);
-    const room={id:uid('room'),name,enabled:true,columns:cols,capacities:Array.from({length:cols},()=>Array.from({length:rows},()=>cap)),door:document.getElementById('arDoor').value};
+    const room={id:uid('room'),name,enabled:true,columns:cols,capacities:Array.from({length:cols},()=>Array.from({length:rows},()=>cap))};
     if(!data.rooms)data.rooms=[];data.rooms.push(room);saveSuiteData(data);closeModal();render();toast('Room added');
   });
 });
