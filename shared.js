@@ -100,8 +100,84 @@ function getSuiteData(){
   return raw;
 }
 function saveSuiteData(data){
+  /* Always write to localStorage first (instant, works offline) */
   try{ localStorage.setItem(SUITE_KEY,JSON.stringify(data)); }
   catch(e){ toast('Auto-save unavailable','error'); }
+
+  /* If Firebase is ready, also sync to cloud so all devices share data */
+  if(isFirebaseReady() && window.__fbDB){
+    /* Strip large base64 blobs (logo, signature) before cloud sync to save bandwidth.
+       They stay in localStorage only. */
+    try{
+      const slim = JSON.parse(JSON.stringify(data));
+      if(slim.school){
+        if(slim.school.logo && slim.school.logo.startsWith('data:'))    slim.school.logo='__local__';
+        if(slim.routine && slim.routine.sign && slim.routine.sign.startsWith('data:')) slim.routine.sign='__local__';
+      }
+      /* Write under /examdata (single school, single exam set) */
+      window.__fbDB.ref('examdata').set(slim).catch(err=>{
+        console.warn('Firebase sync failed:',err);
+      });
+    }catch(err){ console.warn('Firebase slim copy error:',err); }
+  }
+}
+
+/* Load data from Firebase and merge into localStorage.
+   Call this once on page load when Firebase is available. */
+function syncFromFirebase(onComplete){
+  if(!isFirebaseReady() || !window.__fbDB){ if(onComplete) onComplete(false); return; }
+  window.__fbDB.ref('examdata').once('value', snap=>{
+    const remote = snap.val();
+    if(!remote || !Array.isArray(remote.classes)){ if(onComplete) onComplete(false); return; }
+
+    /* Merge: restore local-only blobs back into remote data */
+    const local = getSuiteState();
+    if(local){
+      /* Keep local base64 blobs (they don't sync to Firebase) */
+      if(local.school?.logo && local.school.logo.startsWith('data:') && remote.school)
+        remote.school.logo = local.school.logo;
+      if(local.routine?.sign && local.routine.sign.startsWith('data:') && remote.routine)
+        remote.routine.sign = local.routine.sign;
+      /* Keep local firebase/cloudinary config (admin-only, stays local) */
+      if(local.firebase) remote.firebase = local.firebase;
+      if(local.cloudinary) remote.cloudinary = local.cloudinary;
+    }
+
+    /* Write merged data to localStorage */
+    try{ localStorage.setItem(SUITE_KEY, JSON.stringify(remote)); }
+    catch(e){ console.warn('localStorage write failed during sync'); }
+
+    if(onComplete) onComplete(true);
+  }, err=>{
+    console.warn('Firebase read failed:', err);
+    if(onComplete) onComplete(false);
+  });
+}
+
+/* Subscribe to real-time updates from Firebase.
+   When admin updates data on their device, all other devices get it instantly. */
+function subscribeToDataChanges(onChange){
+  if(!isFirebaseReady() || !window.__fbDB) return;
+  window.__fbDB.ref('examdata').on('value', snap=>{
+    const remote = snap.val();
+    if(!remote || !Array.isArray(remote.classes)) return;
+
+    /* Merge local blobs */
+    const local = getSuiteState();
+    if(local){
+      if(local.school?.logo && local.school.logo.startsWith('data:') && remote.school)
+        remote.school.logo = local.school.logo;
+      if(local.routine?.sign && local.routine.sign.startsWith('data:') && remote.routine)
+        remote.routine.sign = local.routine.sign;
+      if(local.firebase)   remote.firebase   = local.firebase;
+      if(local.cloudinary) remote.cloudinary = local.cloudinary;
+    }
+
+    try{ localStorage.setItem(SUITE_KEY, JSON.stringify(remote)); }
+    catch(e){}
+
+    if(onChange) onChange(remote);
+  });
 }
 
 /* ---------- Helpers ---------- */
@@ -806,6 +882,63 @@ async function uploadFile(file, path) {
     r.onload = () => resolve(r.result);
     r.readAsDataURL(file);
   });
+}
+
+/* ============================================================
+   FIREBASE INIT — available to ALL tools
+   ============================================================ */
+function initFirebase(cfg){
+  if(!cfg||!cfg.apiKey||!cfg.projectId)return;
+  if(window.__fbInitDone)return;
+  const urls=[
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js',
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js',
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js',
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js',
+  ];
+  let loaded=0;
+  urls.forEach(src=>{
+    const s=document.createElement('script');
+    s.src=src;
+    s.onload=()=>{
+      loaded++;
+      if(loaded===urls.length){
+        try{
+          if(!firebase.apps.length) firebase.initializeApp(cfg);
+          window.__fbInitDone=true;
+          window.__fbDB     =firebase.database();
+          window.__fbStorage=firebase.storage();
+          window.__fbAuth   =firebase.auth();
+          console.log('ExamSuite: Firebase initialized ✓');
+          /* Fire event so tools can react */
+          document.dispatchEvent(new CustomEvent('firebase_ready'));
+        }catch(err){ console.error('Firebase init error:',err); }
+      }
+    };
+    s.onerror=()=>{ loaded++; if(loaded===urls.length) console.warn('Some Firebase scripts failed to load'); };
+    document.head.appendChild(s);
+  });
+}
+
+/* Auto-init Firebase from stored config — called by every tool on load */
+function autoInitFirebase(onReady){
+  const cfg = getFirebaseCfg();
+  if(!cfg||!cfg.apiKey){ if(onReady) onReady(false); return; }
+  if(window.__fbInitDone){ if(onReady) onReady(true); return; }
+  initFirebase(cfg);
+  /* Wait for it to be ready */
+  const maxWait = 8000, step = 200;
+  let elapsed = 0;
+  const check = setInterval(()=>{
+    elapsed += step;
+    if(window.__fbInitDone){
+      clearInterval(check);
+      if(onReady) onReady(true);
+    } else if(elapsed >= maxWait){
+      clearInterval(check);
+      if(onReady) onReady(false);
+    }
+  }, step);
 }
 
 console.log('ExamSuite shared.js loaded');

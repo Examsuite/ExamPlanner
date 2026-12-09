@@ -13,6 +13,19 @@
 .stepper button{width:32px;height:100%;border:0;background:#f8fafc;font-size:16px;font-weight:600;color:#374151;cursor:pointer}
 .stepper button:hover{background:#f1f5f9}
 .stepper span{flex:1;text-align:center;font-weight:750;font-size:13px}
+
+/* Firebase sync indicator */
+.sync-status{position:fixed;bottom:12px;right:12px;z-index:50;
+  display:flex;align-items:center;gap:7px;padding:7px 13px;
+  border-radius:999px;font-size:11.5px;font-weight:700;
+  box-shadow:0 4px 12px rgba(0,0,0,.15);
+  transition:opacity .3s;background:#fff;border:1px solid #e2e8f0;color:#374151}
+.sync-status.syncing{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+.sync-status.synced {background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+.sync-status.local  {background:#fffbeb;border-color:#fde68a;color:#78350f}
+.sync-status.error  {background:#fef2f2;border-color:#fecaca;color:#dc2626}
+html[data-theme="dark"] .sync-status{background:var(--surface);border-color:var(--line);color:var(--ink)}
+
 </style>
 </head>
 <body>
@@ -49,6 +62,7 @@
     <h2 style="margin-bottom:12px;color:#374151">Exam rooms</h2>
     <div id="roomCards"></div>
   </main>
+  <div id="syncStatus" class="sync-status" style="display:none"><span id="syncDot">●</span> <span id="syncMsg">Syncing…</span></div>
 </div>
 <div id="modalRoot"></div>
 <script src="shared.js"></script>
@@ -269,7 +283,43 @@ function openModal({title,wide,body,footer}){
 function mEsc(e){if(e.key==='Escape')closeModal();}
 function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
 
-init();
+/* ---- Firebase-aware initialization ---- */
+function startApp() {
+  initTheme();
+  /* Show sync status */
+  const ss = document.getElementById('syncStatus');
+  const sm = document.getElementById('syncMsg');
+  if (ss) { ss.style.display = 'flex'; ss.className = 'sync-status syncing'; }
+  if (sm) sm.textContent = 'Connecting to cloud…';
+
+  /* Try Firebase first; fall back to localStorage */
+  autoInitFirebase(ready => {
+    if (ready) {
+      /* Sync latest data from Firebase before showing UI */
+      syncFromFirebase(synced => {
+        data = getSuiteData();
+        if (ss) { ss.className = 'sync-status synced'; }
+        if (sm) sm.textContent = '✓ Cloud sync active';
+        setTimeout(() => { if (ss) ss.style.display = 'none'; }, 3000);
+        init();
+        /* Subscribe to real-time changes (admin edits flow to all devices) */
+        subscribeToDataChanges(newData => {
+          const prevPlan = data.plan;
+          data = getSuiteData();  /* re-read merged data */
+          if (typeof render === 'function') render();
+        });
+      });
+    } else {
+      /* No Firebase — use local data, show warning */
+      data = getSuiteData();
+      if (ss) { ss.className = 'sync-status local'; }
+      if (sm) sm.textContent = '⚠ Local only (Firebase not configured)';
+      setTimeout(() => { if (ss) ss.style.display = 'none'; }, 5000);
+      init();
+    }
+  });
+}
+startApp();
 </script>
 </body>
 </html>

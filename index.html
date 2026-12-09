@@ -990,15 +990,23 @@ function showApp() {
   document.getElementById('loginWrap').style.display = 'none';
   document.getElementById('appShell').hidden = false;
   session = getSession();
-  renderBanner();
-  renderStats();
-  renderTools();
-  renderUsers();
-  renderFirebaseStatus();
-  renderCloudinaryStatus();
-  /* Auto-init Firebase if already configured */
-  const fbCfg = getFirebaseCfg();
-  if (fbCfg.apiKey) initFirebase(fbCfg);
+
+  /* Init + sync Firebase */
+  autoInitFirebase(ready => {
+    if (ready) {
+      syncFromFirebase(synced => {
+        data = getSuiteData();
+        renderBanner(); renderStats(); renderTools(); renderUsers();
+        renderFirebaseStatus(); renderCloudinaryStatus();
+        if (synced) toast('Cloud data synced');
+        /* Subscribe so this device gets updates from others */
+        subscribeToDataChanges(() => { data = getSuiteData(); renderStats(); });
+      });
+    } else {
+      renderBanner(); renderStats(); renderTools(); renderUsers();
+      renderFirebaseStatus(); renderCloudinaryStatus();
+    }
+  });
 }
 
 init();

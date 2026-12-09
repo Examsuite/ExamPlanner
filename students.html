@@ -63,6 +63,7 @@
       </div>
     </div>
   </main>
+  <div id="syncStatus" class="sync-status" style="display:none"><span id="syncDot">●</span> <span id="syncMsg">Syncing…</span></div>
 </div>
 <div id="modalRoot"></div>
 <script src="shared.js"></script>
@@ -352,7 +353,43 @@ function openModal({title,wide,body,footer}){
 function mEsc(e){if(e.key==='Escape')closeModal();}
 function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
 
-init();
+/* ---- Firebase-aware initialization ---- */
+function startApp() {
+  initTheme();
+  /* Show sync status */
+  const ss = document.getElementById('syncStatus');
+  const sm = document.getElementById('syncMsg');
+  if (ss) { ss.style.display = 'flex'; ss.className = 'sync-status syncing'; }
+  if (sm) sm.textContent = 'Connecting to cloud…';
+
+  /* Try Firebase first; fall back to localStorage */
+  autoInitFirebase(ready => {
+    if (ready) {
+      /* Sync latest data from Firebase before showing UI */
+      syncFromFirebase(synced => {
+        data = getSuiteData();
+        if (ss) { ss.className = 'sync-status synced'; }
+        if (sm) sm.textContent = '✓ Cloud sync active';
+        setTimeout(() => { if (ss) ss.style.display = 'none'; }, 3000);
+        init();
+        /* Subscribe to real-time changes (admin edits flow to all devices) */
+        subscribeToDataChanges(newData => {
+          const prevPlan = data.plan;
+          data = getSuiteData();  /* re-read merged data */
+          if (typeof render === 'function') render();
+        });
+      });
+    } else {
+      /* No Firebase — use local data, show warning */
+      data = getSuiteData();
+      if (ss) { ss.className = 'sync-status local'; }
+      if (sm) sm.textContent = '⚠ Local only (Firebase not configured)';
+      setTimeout(() => { if (ss) ss.style.display = 'none'; }, 5000);
+      init();
+    }
+  });
+}
+startApp();
 </script>
 </body>
 </html>
