@@ -410,3 +410,129 @@ html[data-theme="dark"] .preview-wrap { background: #1a2744 !important; }
   html[data-theme="dark"] body,
   html[data-theme="dark"] * { color: inherit !important; background: inherit !important; }
 }
+
+/* ============================================================
+   MOBILE RESPONSIVE IMPROVEMENTS
+   ============================================================ */
+
+/* Topbar: theme on right, back on left, stacked on mobile */
+.topbar-inner{flex-wrap:nowrap}
+.top-actions{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto;align-items:center}
+.top-actions .back-link{order:-1;margin-right:auto}
+
+/* Mobile topbar */
+@media(max-width:640px){
+  .topbar-inner{padding:8px 12px;gap:8px}
+  .tool-brand-name{font-size:14px}
+  .tool-brand-sub{display:none}
+  .btn{height:38px;padding:0 10px;font-size:12px}
+  .btn.small{height:34px;padding:0 10px;font-size:12px}
+  .theme-btn{width:38px;height:38px}
+  main{padding:14px 12px 60px}
+  .page-head{flex-direction:column;gap:10px}
+  .page-head .actions{width:100%;flex-wrap:wrap}
+  .mini-stats{grid-template-columns:1fr 1fr}
+  .panel-head{flex-wrap:wrap;gap:8px}
+  .panel-body{padding:12px}
+}
+@media(max-width:480px){
+  .mini-stats{grid-template-columns:1fr 1fr}
+  .form-grid{grid-template-columns:1fr}
+  .form-grid .full{grid-column:auto}
+  .room-card-body{flex-direction:column;gap:12px}
+  h1{font-size:20px}
+  .table-wrap{font-size:11.5px}
+  table th,table td{padding:7px 8px}
+}
+
+/* Theme toggle placement */
+.theme-btn{
+  margin-left:auto;
+  order:9999;  /* always last */
+  flex:0 0 auto;
+}
+
+/* ============================================================
+   DARK MODE — ROOM CARDS (critical white bg fix)
+   ============================================================ */
+html[data-theme="dark"] .room-card,
+html[data-theme="dark"] .room-card-head,
+html[data-theme="dark"] .room-card-body { background: var(--surface) !important; }
+
+html[data-theme="dark"] .room-card-head input,
+html[data-theme="dark"] .room-card-body input,
+html[data-theme="dark"] .room-card-body select,
+html[data-theme="dark"] .room-card-body textarea {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+  color: var(--ink) !important;
+}
+
+html[data-theme="dark"] .stepper {
+  background: var(--surface-2) !important;
+  border-color: var(--line) !important;
+}
+html[data-theme="dark"] .stepper button {
+  background: var(--surface-2) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+html[data-theme="dark"] .stepper button:hover {
+  background: var(--surface-3) !important;
+}
+html[data-theme="dark"] .stepper span {
+  color: var(--ink) !important;
+  background: var(--surface) !important;
+}
+
+html[data-theme="dark"] .desk-count,
+html[data-theme="dark"] .desk-counts { background: var(--surface-2) !important; }
+
+html[data-theme="dark"] .cap-cell,
+html[data-theme="dark"] .cap-stack { background: var(--surface-2) !important; }
+
+/* Cap-col and room grid in dark */
+html[data-theme="dark"] [style*="grid-template-columns"] > div {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+}
+html[data-theme="dark"] [style*="display:grid"] input,
+html[data-theme="dark"] [style*="display:grid"] select {
+  background: var(--surface-2) !important;
+  color: var(--ink) !important;
+  border-color: var(--line) !important;
+}
+
+/* Block pill in dark */
+html[data-theme="dark"] .block-pill { border-color: var(--line) !important; }
+
+/* Room card head in dark */
+html[data-theme="dark"] .room-card-head input[data-rf="name"] {
+  background: transparent !important;
+  color: var(--ink) !important;
+}
+
+/* Room card body labels */
+html[data-theme="dark"] .room-card-body label,
+html[data-theme="dark"] .room-card-body .field label {
+  color: var(--muted) !important;
+}
+html[data-theme="dark"] [style*="font-size:11px;font-weight:700;color:#374151"] {
+  color: var(--muted) !important;
+}
+html[data-theme="dark"] [style*="font-size:9px;color:#94a3b8"] {
+  color: var(--faint) !important;
+}
+
+/* General input/select in dark for all inline styles */
+html[data-theme="dark"] input[style*="background:#fff"],
+html[data-theme="dark"] select[style*="background:#fff"],
+html[data-theme="dark"] div[style*="background:#fff"]:not(.att-page-wrap):not(.att2-page):not(.print-sec-page) {
+  background: var(--surface-2) !important;
+  color: var(--ink) !important;
+}
+
+/* Select arrow in dark */
+html[data-theme="dark"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2394a3b8'/%3E%3C/svg%3E") !important;
+}

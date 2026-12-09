@@ -87,9 +87,11 @@
       <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#f59e0b,#d97706)">💺</div>
       <div><div class="tool-brand-name">Seating Plan</div><div class="tool-brand-sub">Auto-generate &amp; manage</div></div>
     </div>
-    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
-      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
-        <a href="index.html" class="btn secondary">← Dashboard</a>
+    <div class="top-actions"><a href="index.html" class="btn secondary" style="font-size:13px;height:38px;padding:0 14px;font-weight:700;flex:0 0 auto" title="Back to Dashboard">← Dashboard</a>
+      <div id="projWidget" style="display:contents">
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light" style="margin-left:4px;order:9999;flex:0 0 auto">☾</button></div>
+      
+        
       <button class="btn" id="btnExclude">Exclude students…</button>
       <button class="btn" id="btnPartialDay">Plan for a day…</button>
       <button class="btn" id="btnPrintSec">Print section-wise</button>
@@ -720,6 +722,27 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
   const sm = smap();
   const ex = excludeAbsent ? excludedIds() : new Set();
   const rooms = enabledRooms();
+
+  /* ---- Precompute QR codes for all rooms (synchronous canvas) ---- */
+  const precomputedQRs = new Map();
+  if (typeof QRCode !== 'undefined') {
+    rooms.forEach(room => {
+      try {
+        const cred = getRoomCredentials(room.id, room.name);
+        const baseUrl = (window.location.origin + window.location.pathname).replace('seating.html','');
+        const url = baseUrl + 'attendance.html?room=' + encodeURIComponent(room.id)
+          + '&u=' + encodeURIComponent(cred.username)
+          + '&p=' + encodeURIComponent(cred.pin);
+        const canvas = document.createElement('canvas');
+        canvas.width = 80; canvas.height = 80;
+        new QRCode(canvas, { text: url, width: 80, height: 80, correctLevel: QRCode.CorrectLevel.M });
+        /* QRCode renders asynchronously on some versions — force redraw */
+        const img = canvas.querySelector ? canvas.querySelector('img') : null;
+        const dataUrl = img ? img.src : canvas.toDataURL('image/png');
+        precomputedQRs.set(room.id, { dataUrl, url, cred });
+      } catch(e) { /* QR unavailable for this room */ }
+    });
+  }
   const logo = data.school.logo;
   return rooms.map(room => {
     const stuInRoom = studentsInRoom(room.id, sm);
@@ -771,34 +794,28 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
         <tr><td style="border:.5mm solid #000;padding:1mm 2mm;font-weight:900">Total${excludeAbsent ? ' (present)' : ''}</td><td style="border:.5mm solid #000;padding:1mm 2mm;text-align:center;font-weight:900">${total}</td></tr>
       </table>
       <div style="margin-top:3mm;border-top:.4mm solid #ccc;padding-top:2mm;display:flex;justify-content:space-between;align-items:flex-end">
-        <div style="font-size:6.5pt;color:#374151;line-height:1.4">
-          ${(()=>{ const cred=getRoomCredentials(room.id,room.name); return '<b>Room Login for Attendance</b><br>Username: <code style=background:#f1f5f9;padding:0 3px;border-radius:3px>'+esc(cred.username)+'</code> &nbsp; PIN: <code style=background:#f1f5f9;padding:0 3px;border-radius:3px;letter-spacing:.1em>'+esc(cred.pin)+'</code>'; })()}
-        </div>
-        <div style="font-size:6pt;color:#94a3b8">
+        <div>
           ${(()=>{
+            const qr = precomputedQRs ? precomputedQRs.get(room.id) : null;
             const cred = getRoomCredentials(room.id, room.name);
-            const baseUrl = (window.location.origin + window.location.pathname).replace('seating.html','');
-            const url = baseUrl + 'attendance.html?room=' + encodeURIComponent(room.id)
-              + '&u=' + encodeURIComponent(cred.username)
-              + '&p=' + encodeURIComponent(cred.pin);
-            /* Try QR code generation */
-            try {
-              const canvas = document.createElement('canvas');
-              new QRCode(canvas, { text: url, width: 80, height: 80, correctLevel: QRCode.CorrectLevel.M });
-              const dataUrl = canvas.toDataURL('image/png');
+            if (qr && qr.dataUrl && qr.dataUrl.length > 100) {
               return '<div style="display:flex;align-items:flex-end;gap:4mm">'
-                + '<img src="'+dataUrl+'" style="width:16mm;height:16mm;border:.3mm solid #ccc;flex:0 0 16mm">'
+                + '<img src="' + qr.dataUrl + '" style="width:16mm;height:16mm;border:.3mm solid #ccc;flex:0 0 16mm">'
                 + '<div style="font-size:5.5pt;color:#374151;line-height:1.5">'
                 + '<b style="font-size:6.5pt">Room Attendance Login</b><br>'
-                + 'Scan QR to open attendance sheet<br>'
-                + 'User: <code style="background:#f1f5f9;padding:0 2px">'+esc(cred.username)+'</code>'
-                + ' &nbsp;PIN: <code style="background:#f1f5f9;padding:0 2px;letter-spacing:.08em">'+esc(cred.pin)+'</code>'
+                + 'Scan QR to open attendance<br>'
+                + 'User: <code style="background:#f1f5f9;padding:0 2px">' + esc(cred.username) + '</code>'
+                + '&nbsp;PIN: <code style="background:#f1f5f9;padding:0 2px;letter-spacing:.08em">' + esc(cred.pin) + '</code>'
                 + '</div></div>';
-            } catch(e) {
-              return 'Room Login — User: '+esc(cred.username)+' PIN: '+esc(cred.pin);
             }
+            return '<div style="font-size:5.5pt;color:#374151;line-height:1.6">'
+              + '<b style="font-size:6.5pt">Room Attendance Login</b><br>'
+              + 'User: <code style="background:#f1f5f9;padding:0 2px">' + esc(cred.username) + '</code>'
+              + '&nbsp;&nbsp;PIN: <code style="background:#f1f5f9;padding:0 2px;letter-spacing:.08em">' + esc(cred.pin) + '</code>'
+              + '</div>';
           })()}
         </div>
+        <div style="font-size:6pt;color:#94a3b8">&copy; Devkota Sir &middot; ExamSuite</div>
       </div>
     </div>`;
   }).join('');
