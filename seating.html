@@ -744,23 +744,12 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
      Falls back to Google Charts API if library not loaded. */
   const precomputedQRs = new Map();
 
-  /* Helper: generate QR as data URL synchronously */
-  function makeQRDataUrl(text) {
-    /* Method 1: qrcode-generator library (preferred — synchronous) */
-    if (typeof qrcode !== 'undefined') {
-      try {
-        const qr = qrcode(0, 'M');  /* type=0 auto, error correction M */
-        qr.addData(text);
-        qr.make();
-        /* Get as SVG, convert to data URL */
-        const svg = qr.createSvgTag({ scalable: true });
-        return 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
-      } catch(e) {}
-    }
-
-    /* Method 2: Google Charts QR API (requires internet, but always works) */
-    const encoded = encodeURIComponent(text);
-    return 'https://chart.googleapis.com/chart?chs=120x120&cht=qr&chl=' + encoded + '&choe=UTF-8';
+  /* Helper: generate QR as URL — uses Google Charts API (reliable, works everywhere online) */
+  function makeQRDataUrl(text, size) {
+    size = size || 200;
+    /* Google Charts QR — renders as <img src="..."> perfectly, any size */
+    return 'https://chart.googleapis.com/chart?chs=' + size + 'x' + size
+      + '&cht=qr&choe=UTF-8&chld=M|2&chl=' + encodeURIComponent(text);
   }
 
   rooms.forEach(room => {
@@ -776,14 +765,14 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
         + '&u='    + encodeURIComponent(cred.username)
         + '&p='    + encodeURIComponent(cred.pin)
         + '&t='    + encodeURIComponent(token);
-      const dataUrl = makeQRDataUrl(url);
+      const dataUrl = makeQRDataUrl(url, 200);
       precomputedQRs.set(room.id, { dataUrl, url, cred });
     } catch(e) {
       console.warn('QR generation failed for room', room.name, e);
     }
   });
   const logo = data.school.logo;
-  return rooms.map(room => {
+  return rooms.map((room, roomIdx) => { const isLastRoom = roomIdx === rooms.length - 1;
     const stuInRoom = studentsInRoom(room.id, sm);
     if (!stuInRoom.length) return '';
     /* Section summary */
@@ -817,7 +806,7 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
       }).join('');
       return `<div>${benches}</div>`;
     }).join('');
-    return `<div style="width:${data.settings?.printOrient==='landscape'?'297mm':'210mm'};height:${data.settings?.printOrient==='landscape'?'209mm':'296mm'};padding:10mm;box-sizing:border-box;font-family:Arial,sans-serif;font-size:10pt;color:#000;page-break-after:always;break-after:page;display:flex;flex-direction:column;overflow:hidden">
+    return `<div style="width:${data.settings?.printOrient==='landscape'?'297mm':'210mm'};height:${data.settings?.printOrient==='landscape'?'209mm':'296mm'};padding:10mm;box-sizing:border-box;font-family:Arial,sans-serif;font-size:10pt;color:#000;${isLastRoom?'':'page-break-after:always;break-after:page;'}display:flex;flex-direction:column;overflow:hidden">
       <table style="width:100%;border-collapse:collapse;margin-bottom:3mm">
         <tr>
           ${logo ? `<td style="width:14mm;text-align:center;vertical-align:middle"><img src="${logo}" style="max-height:12mm;max-width:12mm;object-fit:contain"></td>` : ''}
@@ -838,14 +827,22 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
             const qr = precomputedQRs ? precomputedQRs.get(room.id) : null;
             const cred = getRoomCredentials(room.id, room.name);
             if (qr && qr.dataUrl && qr.dataUrl.length > 100) {
-              return '<div style="display:flex;align-items:flex-end;gap:4mm">'
-                + '<img src="' + qr.dataUrl + '" style="width:16mm;height:16mm;border:.3mm solid #ccc;flex:0 0 16mm">'
-                + '<div style="font-size:5.5pt;color:#374151;line-height:1.5">'
-                + '<b style="font-size:6.5pt">Room Attendance Login</b><br>'
-                + 'Scan QR to open attendance<br>'
-                + 'User: <code style="background:#f1f5f9;padding:0 2px">' + esc(cred.username) + '</code>'
-                + '&nbsp;PIN: <code style="background:#f1f5f9;padding:0 2px;letter-spacing:.08em">' + esc(cred.pin) + '</code>'
-                + '</div></div>';
+              return '<div style="display:flex;align-items:center;gap:5mm">'
+                /* QR code — large and centered */
+                + '<div style="text-align:center;flex:0 0 auto">'
+                +   '<img src="' + qr.dataUrl + '" style="width:28mm;height:28mm;display:block;border:.5mm solid #000;background:#fff">'
+                +   '<div style="font-size:5pt;color:#374151;margin-top:.5mm">Scan to attend</div>'
+                + '</div>'
+                /* Login details */
+                + '<div style="font-size:5.5pt;color:#374151;line-height:1.6">'
+                + '<b style="font-size:7pt;display:block;margin-bottom:.5mm">Room Attendance Login</b>'
+                + 'Scan QR with phone camera to open<br>'
+                + 'attendance sheet for this room.<br>'
+                + 'Or enter manually:<br>'
+                + 'User: <code style="background:#f8fafc;padding:0 2px;border:1px solid #ccc">' + esc(cred.username) + '</code><br>'
+                + 'PIN: <code style="background:#f8fafc;padding:0 2px;border:1px solid #ccc;letter-spacing:.1em">' + esc(cred.pin) + '</code>'
+                + '</div>'
+                + '</div>';
             }
             return '<div style="font-size:5.5pt;color:#374151;line-height:1.6">'
               + '<b style="font-size:6.5pt">Room Attendance Login</b><br>'

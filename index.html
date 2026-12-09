@@ -121,6 +121,7 @@ input[type=file]{color:#94a3b8;font-size:12px}
       </div>
     </div>
     <div class="top-actions">
+      <button class="btn" id="btnQRShare" title="Share QR codes for staff">📲 Share QR</button>
       <button class="btn" id="btnExportData">💾 Save project</button>
       <button class="btn" id="btnExportParts">📦 Save parts</button>
       <button class="btn" id="btnImportData">📂 Load / New exam</button>
@@ -197,6 +198,26 @@ input[type=file]{color:#94a3b8;font-size:12px}
         <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Allowed tools</th><th></th></tr></thead>
         <tbody id="usersBody"></tbody>
       </table>
+    </div>
+    <!-- QR Share Panel (hidden by default) -->
+    <div id="qrSharePanel" style="display:none">
+      <div class="section-head">QR Codes for Staff Access</div>
+      <div class="admin-panel">
+        <div class="admin-panel-head">
+          <h2>📲 Share access QR codes</h2>
+          <div style="display:flex;gap:8px">
+            <button class="btn small primary" id="btnPrintQRPage">Print all QR codes</button>
+            <button class="btn small" id="btnHideQR">Hide</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <p style="color:#94a3b8;font-size:12.5px;margin-bottom:16px">
+            Print this page and post QR codes on notice boards or give to each staff member.
+            Each QR opens their specific tool and logs them in automatically.
+          </p>
+          <div id="qrGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px"></div>
+        </div>
+      </div>
     </div>
   </main>
 </div>
@@ -1024,6 +1045,163 @@ function showApp() {
     }
   });
 }
+
+
+/* ================================================================
+   QR SHARE — generate QR codes for each role
+   ================================================================ */
+function buildQRSharePanel() {
+  const baseUrl = window.location.origin + window.location.pathname.replace('index.html', '');
+  const roles = [
+    {
+      id: 'coordinator',
+      title: 'Coordinator / Admin',
+      icon: '👔',
+      color: '#1d4ed8',
+      url: baseUrl + 'notifications.html',
+      desc: 'Notification center, real-time alerts'
+    },
+    {
+      id: 'invig',
+      title: 'Invigilator',
+      icon: '👨‍🏫',
+      color: '#7c3aed',
+      url: baseUrl + 'attendance.html',
+      desc: 'Mark attendance, send alerts'
+    },
+    {
+      id: 'runner',
+      title: 'Runner',
+      icon: '🏃',
+      color: '#059669',
+      url: baseUrl + 'notifications.html',
+      desc: 'View alerts, receive tasks'
+    },
+    {
+      id: 'copies',
+      title: 'Copy Coordinator',
+      icon: '📝',
+      color: '#d97706',
+      url: baseUrl + 'copies.html',
+      desc: 'Copy distribution forms'
+    },
+    {
+      id: 'invig_routine',
+      title: 'Exam Routine',
+      icon: '📅',
+      color: '#0891b2',
+      url: baseUrl + 'routine.html',
+      desc: 'View exam schedule'
+    },
+  ];
+
+  /* Also add per-room QR codes if plan exists */
+  const rooms = (data.rooms || []).filter(r => r.enabled !== false);
+  rooms.forEach(room => {
+    const cred = getRoomCredentials ? getRoomCredentials(room.id, room.name) : { username: room.id, pin: '00000000' };
+    const token = sha256Hex('qrlogin|' + cred.pin + '|' + room.id).slice(0, 16);
+    roles.push({
+      id: 'room_' + room.id,
+      title: room.name + ' Attendance',
+      icon: '🏫',
+      color: '#be123c',
+      url: baseUrl + 'attendance.html?room=' + encodeURIComponent(room.id)
+        + '&u=' + encodeURIComponent(cred.username)
+        + '&p=' + encodeURIComponent(cred.pin)
+        + '&t=' + encodeURIComponent(token),
+      desc: 'Opens attendance for ' + room.name
+    });
+  });
+
+  const grid = document.getElementById('qrGrid');
+  if (!grid) return;
+
+  grid.innerHTML = roles.map(role => {
+    const qrUrl = 'https://chart.googleapis.com/chart?chs=200x200&cht=qr&choe=UTF-8&chld=M|2&chl='
+      + encodeURIComponent(role.url);
+    return '<div style="background:#fff;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:16px;text-align:center;border-top:4px solid ' + role.color + '">'
+      + '<div style="font-size:28px;margin-bottom:8px">' + role.icon + '</div>'
+      + '<div style="font-size:14px;font-weight:800;color:#f1f5f9;margin-bottom:4px">' + esc(role.title) + '</div>'
+      + '<div style="font-size:11px;color:#94a3b8;margin-bottom:12px">' + esc(role.desc) + '</div>'
+      + '<img src="' + qrUrl + '" style="width:140px;height:140px;border-radius:8px;background:#fff;padding:4px;display:block;margin:0 auto 10px">'
+      + '<div style="font-size:9px;color:#64748b;word-break:break-all;padding:0 4px">' + esc(role.url.replace(window.location.origin,'')) + '</div>'
+      + '</div>';
+  }).join('');
+
+  document.getElementById('qrSharePanel').style.display = 'block';
+  document.getElementById('qrSharePanel').scrollIntoView({ behavior: 'smooth' });
+}
+
+function printQRPage() {
+  const baseUrl = window.location.origin + window.location.pathname.replace('index.html', '');
+  const rooms = (data.rooms || []).filter(r => r.enabled !== false);
+
+  /* Role cards */
+  const roleCards = [
+    { title:'Coordinator / Admin', icon:'👔', url: baseUrl+'notifications.html', desc:'Notification center' },
+    { title:'Invigilator', icon:'👨‍🏫', url: baseUrl+'attendance.html', desc:'Mark attendance, send alerts' },
+    { title:'Runner', icon:'🏃', url: baseUrl+'notifications.html', desc:'View & respond to alerts' },
+    { title:'Copy Coordinator', icon:'📝', url: baseUrl+'copies.html', desc:'Copy distribution' },
+  ];
+
+  /* Room cards */
+  const roomCards = rooms.map(room => {
+    const cred = getRoomCredentials ? getRoomCredentials(room.id, room.name) : { username: room.id, pin: '00000000' };
+    const token = sha256Hex('qrlogin|' + cred.pin + '|' + room.id).slice(0, 16);
+    const url = baseUrl + 'attendance.html?room=' + encodeURIComponent(room.id)
+      + '&u=' + encodeURIComponent(cred.username)
+      + '&p=' + encodeURIComponent(cred.pin)
+      + '&t=' + encodeURIComponent(token);
+    return { title: room.name, icon: '🏫', url, desc: 'Attendance — user: ' + cred.username + '  PIN: ' + cred.pin };
+  });
+
+  const allCards = [...roleCards, ...roomCards];
+
+  const makeCard = card => {
+    const qrUrl = 'https://chart.googleapis.com/chart?chs=180x180&cht=qr&choe=UTF-8&chld=M|2&chl='
+      + encodeURIComponent(card.url);
+    return '<div style="border:1px solid #d1d5db;border-radius:10px;padding:12px;text-align:center;break-inside:avoid;background:#fff">'
+      + '<div style="font-size:22px;margin-bottom:4px">' + card.icon + '</div>'
+      + '<div style="font-size:11pt;font-weight:900;margin-bottom:3px">' + esc(card.title) + '</div>'
+      + '<div style="font-size:7.5pt;color:#64748b;margin-bottom:8px">' + esc(card.desc) + '</div>'
+      + '<img src="' + qrUrl + '" style="width:45mm;height:45mm;display:block;margin:0 auto 6px;background:#fff">'
+      + '<div style="font-size:7pt;color:#94a3b8;word-break:break-all">' + esc(card.url.replace(window.location.origin,'')) + '</div>'
+      + '</div>';
+  };
+
+  const html = '<div style="width:210mm;min-height:296mm;padding:12mm;box-sizing:border-box;font-family:Arial,sans-serif;background:#fff;color:#000">'
+    + '<div style="text-align:center;border-bottom:1mm solid #000;padding-bottom:4mm;margin-bottom:6mm">'
+    + (data.school.logo ? '<img src="'+data.school.logo+'" style="height:14mm;object-fit:contain;vertical-align:middle;margin-right:4mm">' : '')
+    + '<div style="display:inline-block;vertical-align:middle;text-align:left">'
+    + '<div style="font-size:14pt;font-weight:900">' + esc(data.school.name || 'School') + '</div>'
+    + '<div style="font-size:9pt">' + esc(data.school.examTitle || '') + ' — Staff Access QR Codes</div>'
+    + '</div></div>'
+    + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8mm">'
+    + allCards.map(makeCard).join('')
+    + '</div>'
+    + '<div style="font-size:7pt;color:#94a3b8;text-align:center;margin-top:6mm">© Devkota Sir · ExamSuite · Printed: ' + new Date().toLocaleString() + '</div>'
+    + '</div>';
+
+  const root = document.getElementById('printRoot') || document.createElement('div');
+  root.id = 'printRoot';
+  root.innerHTML = html;
+  root.style.display = 'block';
+  if (!document.getElementById('printRoot')) document.body.appendChild(root);
+
+  let ps = document.getElementById('__qrpz');
+  if (!ps) { ps = document.createElement('style'); ps.id = '__qrpz'; document.head.appendChild(ps); }
+  ps.textContent = '@page{size:A4 portrait;margin:0}@media print{body>*{display:none!important}#printRoot{display:block!important;background:#fff!important;color:#000!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}';
+
+  const old = document.title;
+  document.title = 'Staff QR Codes — ' + (data.school.name || 'School');
+  setTimeout(() => { window.print(); setTimeout(() => { document.title = old; root.style.display = 'none'; root.innerHTML = ''; }, 1000); }, 150);
+}
+
+document.getElementById('btnQRShare')?.addEventListener('click', buildQRSharePanel);
+document.getElementById('btnPrintQRPage')?.addEventListener('click', printQRPage);
+document.getElementById('btnHideQR')?.addEventListener('click', () => {
+  document.getElementById('qrSharePanel').style.display = 'none';
+});
 
 init();
 </script>

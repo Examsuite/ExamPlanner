@@ -113,9 +113,27 @@ textarea{resize:vertical;min-height:100px;line-height:1.5;font-family:ui-monospa
 /* Print */
 #printRoot{display:none}
 @media print{
-  body{background:#fff!important}
-  .topbar,#appShell>*:not(#printRoot){display:none!important}
-  #printRoot{display:block!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  /* Force white paper regardless of dark/light mode */
+  html,body{
+    background:#fff!important;
+    color:#000!important;
+    color-scheme:light!important;
+    -webkit-print-color-adjust:exact!important;
+    print-color-adjust:exact!important;
+  }
+  /* Hide the entire app UI — show ONLY #printRoot */
+  body>*{ display:none!important; }
+  #printRoot{
+    display:block!important;
+    background:#fff!important;
+    color:#000!important;
+  }
+  /* Force all print content to be light */
+  #printRoot *{
+    color-scheme:light!important;
+  }
+  /* Ensure nothing leaks */
+  .topbar,.app-header,.sync-status,#modalRoot,#toast{ display:none!important; }
 }
 
 /* Daychips */
