@@ -581,21 +581,85 @@ function startAdminMsgListener() {
   });
 }
 
-/* Auto-login from QR scan URL params */
+/* Auto-login from QR scan URL params.
+   Works on a fresh browser with no data:
+   - If token is present: verify sha256('qrlogin|pin|roomId') prefix
+   - If token missing: fall back to localStorage user lookup (admin device)
+   On success: creates a local room-invigilator session and hides the gate. */
 (function autoLoginFromQR() {
   const params = new URLSearchParams(window.location.search);
-  const u = params.get('u'), p = params.get('p');
-  if (u && p) {
-    const user = (getSuiteData().users || []).find(x => x.username.toLowerCase() === u.toLowerCase());
-    if (user && hashPassword(u, p) === user.passwordHash) {
-      setSession({...user, roles: user.roles || [user.role]});
-      /* Skip login gate */
-      document.getElementById('loginGate').style.display = 'none';
+  const u = params.get('u');
+  const p = params.get('p');
+  const roomId = params.get('room');
+  const token  = params.get('t');
+
+  if (!u || !p) return;  /* No QR params — show normal login gate */
+
+  let verified = false;
+
+  /* Method 1: verify token (works on fresh browser — no localStorage needed) */
+  if (token && roomId) {
+    const expectedToken = sha256Hex('qrlogin|' + p + '|' + roomId).slice(0, 16);
+    if (expectedToken === token) {
+      verified = true;
     }
+  }
+
+  /* Method 2: check against stored users in localStorage (admin device) */
+  if (!verified) {
+    const storedData = getSuiteData();
+    const user = (storedData.users || []).find(x => x.username.toLowerCase() === u.toLowerCase());
+    if (user && hashPassword(u, p) === user.passwordHash) {
+      verified = true;
+    }
+  }
+
+  if (verified) {
+    /* Create a minimal invigilator session for this room */
+    const roomSession = {
+      id: 'room_' + (roomId || u),
+      name: 'Invigilator — ' + u,
+      username: u,
+      role: 'attendance',
+      roles: ['attendance'],
+      roomId: roomId || null,
+      isRoomQR: true
+    };
+    setSession(roomSession);
+    document.getElementById('loginGate').style.display = 'none';
+
+    /* Show which room this is for */
+    const data2 = getSuiteData();
+    const roomObj = (data2.rooms || []).find(r => r.id === roomId);
+    if (roomObj) {
+      /* Pre-select this room in the dropdown after page loads */
+      window.__qrRoomId = roomId;
+    }
+  } else {
+    /* Show login gate with prefilled username */
+    document.getElementById('loginGate').style.display = 'grid';
+    setTimeout(() => {
+      const lgU = document.getElementById('lgU');
+      if (lgU) lgU.value = u;
+    }, 100);
   }
 })();
 
 init();
+
+/* Pre-select room from QR scan */
+document.addEventListener('DOMContentLoaded', () => {
+  if (window.__qrRoomId) {
+    setTimeout(() => {
+      const sel = document.getElementById('attRoom');
+      if (sel) {
+        sel.value = window.__qrRoomId;
+        curRoomId = window.__qrRoomId;
+        render();
+      }
+    }, 800);
+  }
+});
 
 /* Start listening for admin messages after app loads */
 document.addEventListener('DOMContentLoaded', () => {
