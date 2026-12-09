@@ -207,16 +207,16 @@ function init(){
 function bootstrapFirstAdmin() {
   const correctUser = {
     id: uid('u'),
-    name: 'Devkota Sir',
-    username: 'Devkota_919',
+    name: 'Administrator',
+    username: 'admin',
     role: 'admin',
     roles: ['admin'],
-    passwordHash: '659f4e06b21d5bd3c17e6562157784696eb9bb2224bfce3451883fbc990270be'
+    passwordHash: '503d291c5e5d1735c910543c3a6a555987a76db3638404648b4790a547efcf71'
   };
   /* Replace any existing default admin or seed fresh */
   const idx = data.users.findIndex(u =>
     u.username.toLowerCase() === 'admin' ||
-    u.username.toLowerCase() === 'devkota_919'
+    u.username.toLowerCase() === 'admin'
   );
   if (idx >= 0) {
     data.users[idx] = { ...data.users[idx], ...correctUser, id: data.users[idx].id };

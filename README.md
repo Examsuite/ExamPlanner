@@ -21,7 +21,7 @@ No server, no database — everything runs in the browser and saves to `localSto
 
 | Username | Password |
 |---|---|
-| `Devkota_919` | `10v3N3pa1` |
+| `admin` | `admin123` |
 
 > Change this after first login via **Admin Dashboard → User accounts → Edit**.
 
