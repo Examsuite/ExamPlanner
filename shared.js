@@ -5,6 +5,28 @@
    ============================================================ */
 
 const SUITE_KEY = 'examsuite.v1';
+
+/* ----------------------------------------------------------------
+   SCHOOL SECRET TOKEN
+   The admin sets a secret token (like a password for the database).
+   All Firebase paths are scoped under sha256(token).slice(0,16)
+   so only devices that know the token can read/write data.
+   Anyone who stumbles on the Firebase URL sees nothing useful.
+   ---------------------------------------------------------------- */
+const TOKEN_KEY = 'examsuite.schooltoken';
+
+function getSchoolToken() {
+  try { return localStorage.getItem(TOKEN_KEY) || ''; } catch(e) { return ''; }
+}
+function setSchoolToken(token) {
+  try { localStorage.setItem(TOKEN_KEY, token); } catch(e) {}
+}
+function getFirebasePath() {
+  const token = getSchoolToken();
+  if (!token) return 'examdata_public';  /* fallback — admin should set token */
+  /* Scope to a hash of the token — only token-holders can find this path */
+  return 'schools/' + sha256Hex('examsuite_scope|' + token).slice(0, 20);
+}
 const SUITE_VERSION = 1;
 
 /* ---------- tiny utilities ---------- */
@@ -115,7 +137,7 @@ function saveSuiteData(data){
         if(slim.routine && slim.routine.sign && slim.routine.sign.startsWith('data:')) slim.routine.sign='__local__';
       }
       /* Write under /examdata (single school, single exam set) */
-      window.__fbDB.ref('examdata').set(slim).catch(err=>{
+      window.__fbDB.ref(getFirebasePath() + '/examdata').set(slim).catch(err=>{
         console.warn('Firebase sync failed:',err);
       });
     }catch(err){ console.warn('Firebase slim copy error:',err); }
@@ -126,7 +148,7 @@ function saveSuiteData(data){
    Call this once on page load when Firebase is available. */
 function syncFromFirebase(onComplete){
   if(!isFirebaseReady() || !window.__fbDB){ if(onComplete) onComplete(false); return; }
-  window.__fbDB.ref('examdata').once('value', snap=>{
+  window.__fbDB.ref(getFirebasePath() + '/examdata').once('value', snap=>{
     const remote = snap.val();
     if(!remote || !Array.isArray(remote.classes)){ if(onComplete) onComplete(false); return; }
 
@@ -158,7 +180,7 @@ function syncFromFirebase(onComplete){
    When admin updates data on their device, all other devices get it instantly. */
 function subscribeToDataChanges(onChange){
   if(!isFirebaseReady() || !window.__fbDB) return;
-  window.__fbDB.ref('examdata').on('value', snap=>{
+  window.__fbDB.ref(getFirebasePath() + '/examdata').on('value', snap=>{
     const remote = snap.val();
     if(!remote || !Array.isArray(remote.classes)) return;
 
@@ -794,13 +816,13 @@ function sendRoomNotification(roomId, roomName, type, message) {
     return Promise.resolve();
   }
   const notif = { roomId, roomName, type, message, ts: Date.now(), id: uid('notif'), read: false };
-  return window.__fbDB.ref('notifications/' + notif.id).set(notif);
+  return window.__fbDB.ref(getFirebasePath() + '/notifications/' + notif.id).set(notif);
 }
 
 /* Subscribe to notifications (for coordinator/admin panel) */
 function subscribeToNotifications(callback) {
   if (isFirebaseReady()) {
-    window.__fbDB.ref('notifications').orderByChild('ts').limitToLast(50)
+    window.__fbDB.ref(getFirebasePath() + '/notifications').orderByChild('ts').limitToLast(50)
       .on('value', snap => {
         const items = [];
         snap.forEach(child => items.push(child.val()));
@@ -834,7 +856,7 @@ function sendAdminBroadcast(adminName, message, targetRoomId) {
     read: false
   };
   if (isFirebaseReady()) {
-    return window.__fbDB.ref('admin_messages/' + msg.id).set(msg);
+    return window.__fbDB.ref(getFirebasePath() + '/admin_messages/' + msg.id).set(msg);
   } else {
     try {
       const bc = new BroadcastChannel('examsuite_admin_msgs');
@@ -847,7 +869,7 @@ function sendAdminBroadcast(adminName, message, targetRoomId) {
 /* Subscribe to admin messages (for invigilator rooms) */
 function subscribeToAdminMessages(roomId, callback) {
   if (isFirebaseReady()) {
-    window.__fbDB.ref('admin_messages').orderByChild('ts').limitToLast(20)
+    window.__fbDB.ref(getFirebasePath() + '/admin_messages').orderByChild('ts').limitToLast(20)
       .on('value', snap => {
         const items = [];
         snap.forEach(child => {

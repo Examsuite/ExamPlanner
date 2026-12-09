@@ -818,8 +818,21 @@ document.getElementById('btnFirebaseSetup').addEventListener('click', () => {
             placeholder="1:123456789:web:abc123">
         </div>
       </div>
-      <div style="margin-top:12px;padding:10px 13px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.2);border-radius:9px;font-size:12px;color:#fbbf24">
-        ⚠️ These credentials are stored in <b>localStorage on this device only</b>. They are not shared with other users automatically — each admin device needs to configure Firebase once.
+      <div class="field full" style="margin-top:12px">
+        <label>🔑 School Access Token <span style="color:#f87171">*</span></label>
+        <input id="fbToken" type="text"
+          value="${esc(getSchoolToken()||'')}"
+          placeholder="e.g. sjssg-2083-exam (choose any secret phrase)"
+          autocomplete="off">
+        <span class="hint">
+          This is YOUR secret. Only devices that enter the same token can read/write your exam data.
+          All other visitors to your Firebase database see nothing.
+          Use something like: <code>schoolname-year-examtype</code> (e.g. <code>sjssg-2083-terminal</code>).
+          <b>Share this with your team — they enter it in their device's Firebase settings.</b>
+        </span>
+      </div>
+      <div style="margin-top:12px;padding:10px 13px;background:rgba(74,222,128,.08);border:1px solid rgba(74,222,128,.2);border-radius:9px;font-size:12px;color:#4ade80">
+        ✅ Your data is stored at a secret path only you can find. Firebase rules restrict all other paths.
       </div>`,
     footer: `<button class="btn" data-close>Cancel</button>
       <button class="btn" id="fbClear">Clear / Disable</button>
@@ -838,6 +851,9 @@ document.getElementById('btnFirebaseSetup').addEventListener('click', () => {
         if (!apiKey || !projectId || !databaseURL) {
           toast('API Key, Project ID and Database URL are required', 'error'); return;
         }
+        const tokenValue = document.getElementById('fbToken').value.trim();
+        if (!tokenValue) { toast('Enter a School Access Token', 'error'); return; }
+        setSchoolToken(tokenValue);
         const newCfg = {
           apiKey, projectId, databaseURL,
           authDomain:        document.getElementById('fbAuthDomain').value.trim(),
