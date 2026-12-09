@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rooms & Building Blocks — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+<style>
+.room-card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;margin-bottom:14px;box-shadow:0 1px 3px rgba(0,0,0,.04)}
+.room-card-head{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #f1f5f9;flex-wrap:wrap}
+.room-card-body{padding:14px 16px;display:grid;grid-template-columns:1fr 1.3fr;gap:20px}
+.block-pill{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid;white-space:nowrap}
+.stepper{display:flex;align-items:center;border:1px solid #d1d5db;border-radius:9px;overflow:hidden;height:34px}
+.stepper button{width:32px;height:100%;border:0;background:#f8fafc;font-size:16px;font-weight:600;color:#374151;cursor:pointer}
+.stepper button:hover{background:#f1f5f9}
+.stepper span{flex:1;text-align:center;font-weight:750;font-size:13px}
+</style>
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm"><h1>Rooms &amp; Blocks</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#8b5cf6,#6d28d9)">🏢</div>
+      <div><div class="tool-brand-name">Rooms &amp; Building Blocks</div><div class="tool-brand-sub">Exam venue setup</div></div>
+    </div>
+    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+        <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnAddBlock">+ Add block</button>
+      <button class="btn primary" id="btnAddRoom">+ Add room</button>
+    </div>
+  </div></div>
+  <main>
+    <div class="page-head"><div><h1>Rooms &amp; building blocks</h1><p>Define exam rooms, their desk layout and assign them to building blocks for block-wise attendance printing.</p></div></div>
+    <div class="mini-stats" id="stats"></div>
+    <div class="panel" style="margin-bottom:16px">
+      <div class="panel-head"><h2>Building blocks</h2><p>Group rooms by physical block. Used for block-wise attendance sheets.</p></div>
+      <div class="panel-body" id="blocksBody"></div>
+    </div>
+    <h2 style="margin-bottom:12px;color:#374151">Exam rooms</h2>
+    <div id="roomCards"></div>
+  </main>
+</div>
+<div id="modalRoot"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+const BP=['#2563eb','#d97706','#16a34a','#db2777','#7c3aed','#0891b2','#ea580c','#065f46'];
+let data,session;
+
+function init(){
+  data=getSuiteData();
+  initTheme();
+  const sess=getSession();
+  if(sess&&(sess.role==='admin'||(Array.isArray(sess.roles)&&(sess.roles.includes('admin')||sess.roles.includes('rooms')))||sess.role==='rooms')){session=sess;document.getElementById('loginGate').style.display='none';showApp();}
+  else document.getElementById('loginGate').style.display='grid';
+}
+document.getElementById('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=document.getElementById('lgU').value.trim().toLowerCase();
+  const p=document.getElementById('lgP').value;
+  const user=data.users.find(x=>x.username.toLowerCase()===u);
+  if(user&&(user.role==='admin'||user.role==='rooms'||(Array.isArray(user.roles)&&(user.roles.includes('admin')||user.roles.includes('rooms'))))&&hashPassword(u,p)===user.passwordHash){
+    setSession({...user});session=user;showApp();document.getElementById('loginGate').style.display='none';
+  } else document.getElementById('lgErr').textContent='Wrong credentials or insufficient access.';
+});
+
+function showApp(){document.getElementById('app').hidden=false;
+  initProjectWidget(()=>data,(newData)=>{data=newData;render();});render();}
+
+function roomCap(room){
+  if(!room.capacities)return 0;
+  return room.capacities.reduce((s,col)=>s+col.reduce((a,b)=>a+b,0),0);
+}
+function blockFor(roomId){return(data.blocks||[]).find(b=>(b.roomIds||[]).includes(roomId));}
+
+function render(){
+  const rooms=data.rooms||[];const blocks=data.blocks||[];
+  const enabled=rooms.filter(r=>r.enabled!==false);
+  const totalCap=enabled.reduce((n,r)=>n+roomCap(r),0);
+  document.getElementById('stats').innerHTML=[
+    ['Rooms',rooms.length,'Defined'],
+    ['Enabled',enabled.length,'In seating plan'],
+    ['Total seats',totalCap,'Across enabled rooms'],
+    ['Blocks',blocks.length,'Building blocks']
+  ].map(([k,v,s])=>`<div class="mini-stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  renderBlocks();renderRooms();
+}
+
+function renderBlocks(){
+  const blocks=data.blocks||[];
+  document.getElementById('blocksBody').innerHTML=blocks.length?
+    blocks.map(b=>{
+      const bRooms=(b.roomIds||[]).map(id=>(data.rooms||[]).find(r=>r.id===id)).filter(Boolean);
+      return`<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #f1f5f9;flex-wrap:wrap">
+        <span class="block-pill" style="background:${hexToRgba(b.color,.12)};color:${b.color};border-color:${hexToRgba(b.color,.35)}">${esc(b.name)}</span>
+        <span class="muted small">${bRooms.map(r=>esc(r.name)).join(', ')||'No rooms assigned'}</span>
+        <div style="margin-left:auto;display:flex;gap:6px">
+          <button class="btn small" data-be="${esc(b.id)}">Edit</button>
+          <button class="btn small danger" data-bd="${esc(b.id)}">Delete</button>
+        </div>
+      </div>`;
+    }).join('')+`<button class="btn small" id="btnAddBlock2" style="margin-top:8px">+ Add block</button>`
+    :'<p class="muted small">No building blocks yet. Add blocks to group rooms for block-wise attendance printing.</p>';
+  document.getElementById('blocksBody').querySelectorAll('[data-be]').forEach(btn=>editBlockModal(btn.dataset.be));
+  document.getElementById('blocksBody').querySelectorAll('[data-bd]').forEach(btn=>{
+    btn.addEventListener('click',()=>{if(!confirm('Delete this block?'))return;data.blocks=(data.blocks||[]).filter(b=>b.id!==btn.dataset.bd);saveSuiteData(data);render();});
+  });
+  document.getElementById('btnAddBlock2')?.addEventListener('click',addBlockModal);
+}
+
+function hexToRgba(hex,a){const m=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex||'');if(!m)return`rgba(100,116,139,${a})`;return`rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${a})`;}
+
+function addBlockModal(){
+  const color=BP[(data.blocks||[]).length%BP.length];
+  openModal({title:'Add building block',
+    body:`<div class="form-grid"><div class="field"><label>Block name</label><input id="abName" placeholder="e.g. Block A" required></div><div class="field"><label>Colour</label><input id="abColor" type="color" value="${color}" style="padding:3px;height:38px"></div></div>`,
+    footer:`<button class="btn" id="abCancel">Cancel</button><button class="btn primary" id="abSave">Add</button>`
+  });
+  document.getElementById('abCancel').addEventListener('click',closeModal);
+  document.getElementById('abSave').addEventListener('click',()=>{
+    const name=document.getElementById('abName').value.trim();if(!name)return;
+    if(!data.blocks)data.blocks=[];
+    data.blocks.push({id:uid('blk'),name,color:document.getElementById('abColor').value||color,roomIds:[]});
+    saveSuiteData(data);closeModal();render();toast('Block added');
+  });
+}
+
+function editBlockModal(blockId){
+  const btn=document.querySelector(`[data-be="${blockId}"]`);if(!btn)return;
+  btn.addEventListener('click',()=>{
+    const b=(data.blocks||[]).find(x=>x.id===blockId);if(!b)return;
+    openModal({title:'Edit block: '+b.name,wide:true,
+      body:`<div class="form-grid" style="margin-bottom:12px"><div class="field"><label>Block name</label><input id="ebn" value="${esc(b.name)}"></div><div class="field"><label>Colour</label><input id="ebc" type="color" value="${esc(b.color)}" style="padding:3px;height:38px"></div></div>
+      <div class="field"><label>Assign rooms</label><div style="display:flex;flex-direction:column;gap:5px;max-height:280px;overflow:auto">${(data.rooms||[]).map(r=>{const cur=blockFor(r.id);return`<label class="switch"><input type="checkbox" class="ebRoom" value="${esc(r.id)}" ${(b.roomIds||[]).includes(r.id)?'checked':''}><span class="track"></span><span>${esc(r.name)}${cur&&cur.id!==blockId?' (in '+esc(cur.name)+')':''}</span></label>`;}).join('')}</div></div>`,
+      footer:`<button class="btn" id="ebCancel">Cancel</button><button class="btn primary" id="ebSave">Save</button>`
+    });
+    document.getElementById('ebCancel').addEventListener('click',closeModal);
+    document.getElementById('ebSave').addEventListener('click',()=>{
+      const name=document.getElementById('ebn').value.trim();if(!name)return;
+      const sel=$$('.ebRoom').filter(c=>c.checked).map(c=>c.value);
+      (data.blocks||[]).forEach(x=>{if(x.id!==blockId)x.roomIds=(x.roomIds||[]).filter(id=>!sel.includes(id));});
+      b.name=name;b.color=document.getElementById('ebc').value||b.color;b.roomIds=sel;
+      saveSuiteData(data);closeModal();render();toast('Block updated');
+    });
+  });
+}
+
+function renderRooms(){
+  document.getElementById('roomCards').innerHTML=(data.rooms||[]).map(room=>roomCardHTML(room)).join('')||'<div class="muted-card" style="border:1px dashed #d1d5db;border-radius:12px;padding:28px;text-align:center;color:#94a3b8">No rooms yet. Click <b>+ Add room</b> to start.</div>';
+  document.querySelectorAll('[data-room]').forEach(card=>{
+    const room=(data.rooms||[]).find(r=>r.id===card.dataset.room);if(!room)return;
+    card.querySelector('[data-rf="name"]')?.addEventListener('change',e=>{room.name=e.target.value.trim()||room.name;saveSuiteData(data);render();});
+    card.querySelector('[data-rf="enabled"]')?.addEventListener('change',e=>{room.enabled=e.target.checked;saveSuiteData(data);render();});
+
+    card.querySelector('[data-delRoom]')?.addEventListener('click',()=>{if(!confirm('Delete '+room.name+'?'))return;data.rooms=(data.rooms||[]).filter(r=>r.id!==room.id);saveSuiteData(data);render();toast('Room deleted');});
+    card.querySelectorAll('[data-colStep]').forEach(btn=>{
+      btn.addEventListener('click',()=>{const delta=Number(btn.dataset.delta);resizeCols(room,room.columns+delta);saveSuiteData(data);render();});
+    });
+    card.querySelectorAll('[data-deskStep]').forEach(btn=>{
+      btn.addEventListener('click',()=>{const c=Number(btn.dataset.c),delta=Number(btn.dataset.delta);resizeDesk(room,c,delta);saveSuiteData(data);render();});
+    });
+    card.querySelectorAll('[data-capChange]').forEach(sel=>{
+      sel.addEventListener('change',()=>{const c=Number(sel.dataset.c),r=Number(sel.dataset.r);room.capacities[c][r]=Number(sel.value);saveSuiteData(data);render();});
+    });
+  });
+}
+
+function roomCardHTML(room){
+  const cap=roomCap(room);const block=blockFor(room.id);
+  const cols=(room.capacities||[]).map((col,c)=>`
+    <div style="text-align:center">
+      <div style="font-size:10px;font-weight:800;color:#94a3b8;margin-bottom:4px">C${c+1} (${col.length} desks)</div>
+      ${col.map((cap2,r)=>`<div style="display:flex;align-items:center;gap:3px;margin-bottom:3px;justify-content:center">
+        <span style="font-size:9px;color:#94a3b8;width:16px">D${r+1}</span>
+        <select data-capChange data-c="${c}" data-r="${r}" style="height:24px;padding:0 20px 0 4px;font-size:11px;border:1px solid #d1d5db;border-radius:5px">
+          ${[1,2,3,4].map(n=>`<option value="${n}" ${cap2===n?'selected':''}>${n}</option>`).join('')}
+        </select>
+      </div>`).join('')}
+      <div style="display:flex;gap:3px;justify-content:center;margin-top:4px">
+        <button data-deskStep data-c="${c}" data-delta="-1" class="btn small" style="width:24px;padding:0;height:22px;font-size:14px" ${col.length<=1?'disabled':''}>−</button>
+        <button data-deskStep data-c="${c}" data-delta="1" class="btn small" style="width:24px;padding:0;height:22px;font-size:14px" ${col.length>=12?'disabled':''}>+</button>
+      </div>
+    </div>`).join('');
+  return`<div class="room-card" data-room="${esc(room.id)}">
+    <div class="room-card-head">
+      <input data-rf="name" value="${esc(room.name)}" style="font-weight:750;font-size:14px;border:1px solid transparent;border-radius:7px;padding:3px 7px;background:transparent;width:200px" class="ti">
+      <label class="switch"><input type="checkbox" data-rf="enabled" ${room.enabled!==false?'checked':''}><span class="track"></span><span style="font-size:12px">Use in plan</span></label>
+      ${block?`<span class="block-pill" style="background:${hexToRgba(block.color,.12)};color:${block.color};border-color:${hexToRgba(block.color,.35)}">${esc(block.name)}</span>`:'<span class="chip">No block</span>'}
+      <span class="chip">${cap} seats</span>
+      <button class="btn small danger" data-delRoom>Delete</button>
+    </div>
+    <div class="room-card-body">
+      <div>
+        <div style="display:flex;gap:12px;flex-wrap:wrap"><div class="field" style="flex:0 0 auto"><label>Columns</label>
+            <div class="stepper">
+              <button data-colStep data-delta="-1" ${room.columns<=1?'disabled':''}>−</button>
+              <span>${room.columns}</span>
+              <button data-colStep data-delta="1" ${room.columns>=4?'disabled':''}>+</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+      <div>
+        <div style="font-size:11px;font-weight:700;color:#374151;margin-bottom:8px">Desk capacities (seats per desk)</div>
+        <div style="display:grid;grid-template-columns:repeat(${room.columns},1fr);gap:8px">${cols}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function resizeCols(room,n){
+  n=Math.min(4,Math.max(1,n));if(n===room.columns)return;
+  const old=room.capacities||[];
+  room.capacities=Array.from({length:n},(_,c)=>{if(old[c])return old[c].slice();const tmpl=old[old.length-1];return tmpl?tmpl.slice():Array.from({length:6},()=>3);});
+  room.columns=n;
+}
+function resizeDesk(room,c,delta){
+  if(!room.capacities[c])return;
+  const col=room.capacities[c];
+  const target=Math.min(12,Math.max(1,col.length+delta));
+  while(col.length<target)col.push(3);
+  if(col.length>target)col.length=target;
+}
+
+document.getElementById('btnAddRoom').addEventListener('click',()=>{
+  openModal({title:'Add room',
+    body:`<div class="form-grid">
+      <div class="field full"><label>Room name</label><input id="arName" value="Room ${(data.rooms||[]).length+1}" required></div>
+      <div class="field"><label>Columns</label><select id="arCols"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></div>
+      <div class="field"><label>Desks per column</label><input type="number" id="arRows" value="6" min="1" max="12"></div>
+      <div class="field"><label>Seats per desk</label><select id="arCap"><option value="2">2</option><option value="3" selected>3</option><option value="4">4</option></select></div>
+      </div>`,
+    footer:`<button class="btn" id="arCancel">Cancel</button><button class="btn primary" id="arSave">Add</button>`
+  });
+  document.getElementById('arCancel').addEventListener('click',closeModal);
+  document.getElementById('arSave').addEventListener('click',()=>{
+    const name=document.getElementById('arName').value.trim();if(!name)return;
+    const cols=Number(document.getElementById('arCols').value);
+    const rows=Math.min(12,Math.max(1,Number(document.getElementById('arRows').value)||6));
+    const cap=Number(document.getElementById('arCap').value);
+    const room={id:uid('room'),name,enabled:true,columns:cols,capacities:Array.from({length:cols},()=>Array.from({length:rows},()=>cap)),door:document.getElementById('arDoor').value};
+    if(!data.rooms)data.rooms=[];data.rooms.push(room);saveSuiteData(data);closeModal();render();toast('Room added');
+  });
+});
+
+document.getElementById('btnAddBlock').addEventListener('click',addBlockModal);
+
+let activeModal=null;
+function openModal({title,wide,body,footer}){
+  closeModal();
+  const root=document.getElementById('modalRoot');
+  root.innerHTML=`<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ${wide?'wide':''}"><div class="modal-head"><div><h2>${esc(title)}</h2></div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
+  activeModal=root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click',closeModal);
+  document.getElementById('mBg').addEventListener('mousedown',e=>{if(e.target.id==='mBg')closeModal();});
+  document.addEventListener('keydown',mEsc);
+}
+function mEsc(e){if(e.key==='Escape')closeModal();}
+function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
+
+init();
+</script>
+</body>
+</html>

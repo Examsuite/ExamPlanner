@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Question Paper Tracker — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+<style>
+.q-status-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px;margin-bottom:10px}
+.q-row{display:grid;grid-template-columns:120px 1fr auto auto auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #f1f5f9}
+.q-row:last-child{border-bottom:0}
+.q-chip.submitted{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}
+.q-chip.pending{background:#fffbeb;color:#78350f;border:1px solid #fde68a}
+.q-chip.missing{background:#fef2f2;color:#dc2626;border:1px solid #fecaca}
+.q-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+.preview-frame{width:100%;height:600px;border:1px solid #e2e8f0;border-radius:12px;background:#f8fafc}
+</style>
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm"><h1>Question Tracker</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#f97316,#c2410c)">📋</div>
+      <div><div class="tool-brand-name">Question Paper Tracker</div><div class="tool-brand-sub">Submission status</div></div>
+    </div>
+    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+        <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnPrintStatus">Print status sheet</button>
+    </div>
+  </div></div>
+  <main>
+    <div class="page-head">
+      <div>
+        <h1>Question paper tracker</h1>
+        <p>Upload question papers (PDF or DOCX) per exam date and class. Classes with section T get a separate slot. All other sections share one G paper. View, print and track missing submissions.</p>
+      </div>
+    </div>
+    <div class="mini-stats" id="stats"></div>
+    <div id="warnings"></div>
+    <div class="daychips" id="datePicker"></div>
+    <div id="mainView"></div>
+  </main>
+</div>
+<div id="modalRoot"></div>
+<div id="printRoot" style="display:none"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data,session,curDate=null;
+
+function init(){
+  data=getSuiteData();
+  initTheme();
+  const sess=getSession();
+  if(sess&&(sess.role==='admin'||(Array.isArray(sess.roles)&&(sess.roles.includes('admin')||sess.roles.includes('questions')))||sess.role==='questions')){session=sess;document.getElementById('loginGate').style.display='none';showApp();}
+  else document.getElementById('loginGate').style.display='grid';
+}
+document.getElementById('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=document.getElementById('lgU').value.trim().toLowerCase();
+  const p=document.getElementById('lgP').value;
+  const user=data.users.find(x=>x.username.toLowerCase()===u);
+  if(user&&(user.role==='admin'||user.role==='questions'||(Array.isArray(user.roles)&&(user.roles.includes('admin')||user.roles.includes('questions'))))&&hashPassword(u,p)===user.passwordHash){
+    setSession({...user});session=user;showApp();document.getElementById('loginGate').style.display='none';
+  } else document.getElementById('lgErr').textContent='Wrong credentials or insufficient access.';
+});
+
+function showApp(){document.getElementById('app').hidden=false;
+  initProjectWidget(()=>data,(newData)=>{data=newData;render();});render();}
+
+/* questions store: data.questions[classId][sectionLabel][date] = {name,dataUrl,type,uploaded} */
+function getQ(){if(!data.questions)data.questions={};return data.questions;}
+function getFile(classId,secLabel,date){return getQ()[classId]?.[secLabel]?.[date]||null;}
+function setFile(classId,secLabel,date,info){
+  if(!getQ()[classId])data.questions[classId]={};
+  if(!data.questions[classId][secLabel])data.questions[classId][secLabel]={};
+  data.questions[classId][secLabel][date]=info;
+  saveSuiteData(data);
+}
+function removeFile(classId,secLabel,date){
+  if(getQ()[classId]?.[secLabel]?.[date])delete data.questions[classId][secLabel][date];
+  saveSuiteData(data);
+}
+
+/* column defs: G + T per class */
+function qCols(){
+  const cols=[];
+  for(const cls of data.classes){
+    const secs=data.sections.filter(s=>s.classId===cls.id);
+    const tech=secs.find(s=>s.name.trim().toUpperCase()==='T');
+    if(tech&&secs.length>1){
+      cols.push({classId:cls.id,label:cls.name+'G',secLabel:'G'});
+      cols.push({classId:cls.id,label:cls.name+'T',secLabel:'T'});
+    }else cols.push({classId:cls.id,label:cls.name,secLabel:'G'});
+  }
+  return cols;
+}
+
+function allExamDatesLocal(){return allExamDates(data);}
+
+function render(){
+  const dates=allExamDatesLocal();
+  if(!dates.length){document.getElementById('warnings').innerHTML='<div class="notice info">ℹ️ No exam dates yet. Add dates in the Routine tool first.</div>';}
+  else document.getElementById('warnings').innerHTML='';
+  if(!curDate||!dates.includes(curDate))curDate=dates[0]||null;
+  const cols=qCols();
+  /* Stats */
+  let total=0,submitted=0;
+  dates.forEach(d=>cols.forEach(col=>{total++;if(getFile(col.classId,col.secLabel,d))submitted++;}));
+  document.getElementById('stats').innerHTML=[
+    ['Exam dates',dates.length,'In routine'],
+    ['Total slots',total,'Class × date'],
+    ['Submitted',submitted,'Papers uploaded'],
+    ['Pending',total-submitted,'Still missing']
+  ].map(([k,v,s])=>`<div class="mini-stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+  /* Date picker */
+  document.getElementById('datePicker').innerHTML=dates.map(d=>`<button class="daychip ${d===curDate?'active':''}" data-dp="${esc(d)}">${esc(fmtDM(d))} ${esc(weekdayOf(d))}</button>`).join('');
+  document.getElementById('datePicker').querySelectorAll('[data-dp]').forEach(btn=>btn.addEventListener('click',()=>{curDate=btn.dataset.dp;render();}));
+  if(!curDate){document.getElementById('mainView').innerHTML='';return;}
+  /* Main view for curDate - only show cols with exams on this date */
+  const colsForDate = cols.filter(col => {
+    // For G cols: check if there's a non-T exam on this date
+    // For T cols: check if there's a T-section exam on this date
+    const examsOnDate = (data.exams||[]).filter(e=>e.classId===col.classId&&e.date===curDate);
+    if(!examsOnDate.length) return false;
+    if(col.secLabel==='T'){
+      const tech=(data.sections||[]).find(s=>s.classId===col.classId&&s.name.trim().toUpperCase()==='T');
+      return tech && examsOnDate.some(e=>e.sectionId===tech.id||!e.sectionId);
+    }
+    return true;
+  });
+  if(!colsForDate.length){
+    document.getElementById('mainView').innerHTML=`<div class="notice info">ℹ️ No classes have exams on ${esc(fmtDate(curDate))} according to the routine. Add subjects in the Routine tool first.</div>`;return;
+  }
+  const rows=colsForDate.map(col=>{
+    const file=getFile(col.classId,col.secLabel,curDate);
+    const sub=data.school.examTitle?`${esc(subjectFor(data,col.classId,curDate))||'—'}`:'—';
+    return`<div class="q-row">
+      <span style="font-weight:700">${esc(col.label)}</span>
+      <span class="muted small">Subject: ${sub}</span>
+      ${file
+        ?`<span class="q-chip submitted">✓ ${esc(file.name)}</span>
+           <button class="btn small" data-view="${esc(col.classId)}" data-sl="${esc(col.secLabel)}">View / Print</button>
+           <button class="btn small danger" data-rm="${esc(col.classId)}" data-sl="${esc(col.secLabel)}">Remove</button>`
+        :`<span class="q-chip missing">⚠ Not uploaded</span>
+           <label class="btn small primary" style="margin:0">Upload paper<input type="file" class="qUpload" accept=".pdf,.docx,.doc,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" data-cid="${esc(col.classId)}" data-sl="${esc(col.secLabel)}" style="display:none"></label>
+           <span></span>`
+      }
+    </div>`;
+  }).join('');
+  document.getElementById('mainView').innerHTML=`<div class="q-status-card">
+    <div style="font-weight:800;font-size:14px;margin-bottom:10px">📋 ${esc(fmtDate(curDate))} (${esc(weekdayOf(curDate))})</div>
+    ${rows||'<p class="muted">No classes defined yet.</p>'}
+  </div>`;
+  document.getElementById('mainView').querySelectorAll('.qUpload').forEach(inp=>{
+    inp.addEventListener('change',e=>{
+      const f=e.target.files?.[0];if(!f)return;
+      const cid=inp.dataset.cid,sl=inp.dataset.sl;
+      const r=new FileReader();r.onload=()=>{
+        setFile(cid,sl,curDate,{name:f.name,dataUrl:String(r.result),type:f.type,uploaded:new Date().toISOString()});
+        render();toast('File uploaded: '+f.name);
+      };r.readAsDataURL(f);
+    });
+  });
+  document.getElementById('mainView').querySelectorAll('[data-view]').forEach(btn=>{
+    btn.addEventListener('click',()=>{const file=getFile(btn.dataset.view,btn.dataset.sl,curDate);if(!file)return;viewFile(file);});
+  });
+  document.getElementById('mainView').querySelectorAll('[data-rm]').forEach(btn=>{
+    btn.addEventListener('click',()=>{if(!confirm('Remove this paper?'))return;removeFile(btn.dataset.rm,btn.dataset.sl,curDate);render();toast('Removed');});
+  });
+}
+
+function viewFile(file){
+  if(file.type==='application/pdf'||file.name.endsWith('.pdf')){
+    openModal({title:'View: '+file.name,wide:true,
+      body:`<p class="small muted" style="margin-bottom:8px">PDF preview. Use your browser's print button to print this paper.</p>
+        <iframe src="${file.dataUrl}" class="preview-frame"></iframe>`,
+      footer:`<button class="btn primary" id="vfPrint">Print this paper</button><button class="btn" id="vfClose">Close</button>`
+    });
+    document.getElementById('vfClose').addEventListener('click',closeModal);
+    document.getElementById('vfPrint').addEventListener('click',()=>{
+      const w=window.open('','_blank');w.document.write(`<html><body style="margin:0"><iframe src="${file.dataUrl}" style="width:100%;height:100vh;border:0"></iframe></body></html>`);w.document.close();setTimeout(()=>w.print(),600);
+    });
+  }else{
+    openModal({title:'View: '+file.name,
+      body:`<div class="notice info">ℹ️ DOCX files cannot be previewed in the browser. Click <b>Download</b> to open in Microsoft Word.</div><p class="muted small" style="margin-top:8px">Uploaded: ${esc(file.uploaded?.slice(0,19).replace('T',' ')||'')}</p>`,
+      footer:`<button class="btn primary" id="vfDown">Download ${esc(file.name)}</button><button class="btn" id="vfClose">Close</button>`
+    });
+    document.getElementById('vfClose').addEventListener('click',closeModal);
+    document.getElementById('vfDown').addEventListener('click',()=>{const a=document.createElement('a');a.href=file.dataUrl;a.download=file.name;a.click();});
+  }
+}
+
+document.getElementById('btnPrintStatus').addEventListener('click',()=>{
+  const dates=allExamDatesLocal(),cols=qCols();
+  const logo=data.school.logo;
+  let rows='';
+  dates.forEach(d=>{
+    cols.forEach((col,ci)=>{
+      const file=getFile(col.classId,col.secLabel,d);
+      rows+=`<tr><td>${ci===0?esc(fmtDate(d)):''}</td><td style="font-weight:700">${esc(col.label)}</td><td>${esc(subjectFor(data,col.classId,d)||'—')}</td><td style="text-align:center;font-weight:700;color:${file?'#065f46':'#dc2626'}">${file?'✓ '+esc(file.name.slice(0,30)):'✗ MISSING'}</td></tr>`;
+    });
+  });
+  const html=`<div style="width:210mm;min-height:296mm;padding:12mm;box-sizing:border-box;font-family:Arial,sans-serif;font-size:9pt;color:#000">
+    <div style="display:flex;align-items:center;gap:6mm;border-bottom:.6mm solid #000;padding-bottom:3mm;margin-bottom:5mm">
+      ${logo?`<img src="${logo}" style="max-height:14mm;max-width:14mm;object-fit:contain">`:''}
+      <div><div style="font-size:14pt;font-weight:900">${esc(data.school.name||'School')}</div><div style="font-size:8pt">${esc(data.school.examTitle||'')} — Question Paper Submission Status</div></div>
+    </div>
+    <table style="width:100%;border-collapse:collapse"><thead><tr><th style="border:.4mm solid #000;padding:1.5mm;background:#f8fafc">Date</th><th style="border:.4mm solid #000;padding:1.5mm;background:#f8fafc">Class</th><th style="border:.4mm solid #000;padding:1.5mm;background:#f8fafc">Subject</th><th style="border:.4mm solid #000;padding:1.5mm;background:#f8fafc">Status</th></tr></thead><tbody>${rows}</tbody></table>
+    <div style="font-size:7pt;text-align:right;margin-top:5mm;color:#667085">© Devkota Sir · ExamSuite · Printed: ${new Date().toLocaleString()}</div>
+  </div>`;
+  runPrint(html,'portrait','Question Paper Status');
+});
+
+let activeModal=null;
+function openModal({title,wide,body,footer}){
+  closeModal();const root=document.getElementById('modalRoot');
+  root.innerHTML=`<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ${wide?'wide':''}"><div class="modal-head"><div><h2>${esc(title)}</h2></div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
+  activeModal=root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click',closeModal);
+  document.getElementById('mBg').addEventListener('mousedown',e=>{if(e.target.id==='mBg')closeModal();});
+  document.addEventListener('keydown',mEsc);
+}
+function mEsc(e){if(e.key==='Escape')closeModal();}
+function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
+
+init();
+</script>
+</body>
+</html>

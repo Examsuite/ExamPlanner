@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Seating Plan — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+<style>
+.room-tabs{display:flex;gap:7px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin}
+.room-tab{appearance:none;border:1px solid #d1d5db;background:#fff;border-radius:11px;padding:8px 13px;text-align:left;min-width:140px;cursor:pointer}
+.room-tab:hover{border-color:#9ca3af;background:#f9fafb}
+.room-tab.active{border-color:#2563eb;background:#eff6ff;box-shadow:0 0 0 1px #2563eb inset}
+.room-tab .rn{font-size:12.5px;font-weight:750;display:flex;justify-content:space-between;gap:8px}
+.room-tab .rs{font-size:10.5px;color:#94a3b8;margin-top:2px}
+.room-tab .bar{height:3px;border-radius:99px;background:#f1f5f9;margin-top:7px;overflow:hidden}
+.room-tab .bar i{display:block;height:100%;background:#2563eb;border-radius:99px}
+.seat-btn{appearance:none;text-align:center;border:1px solid #e2e8f0;background:#f8fafc;border-radius:7px;padding:5px 4px;min-height:44px;cursor:pointer;position:relative;transition:box-shadow .12s,transform .1s;overflow:hidden;font-family:inherit;border-left:3px solid #94a3b8}
+.seat-btn:hover{box-shadow:0 3px 8px -4px rgba(0,0,0,.2);transform:translateY(-1px)}
+.seat-btn.occupied{background:#fff}
+.seat-btn.empty{color:#94a3b8;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:650}
+.seat-btn.selected{box-shadow:0 0 0 2px #2563eb,0 0 0 5px rgba(37,99,235,.14);z-index:2}
+.seat-btn .roll{display:block;font-size:11px;font-weight:800;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.seat-btn .sname{display:block;font-size:8.5px;color:#374151;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bench{background:#fff;border:1px solid #e2e8f0;border-radius:11px;padding:7px;margin-bottom:9px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.bench.mixed{border-color:#99f6e4;background:linear-gradient(180deg,#f0fdf9,#fff)}
+.bench-row{display:grid;gap:5px}
+.board-bar{background:linear-gradient(180deg,#1e293b,#334155);color:#fff;border-radius:9px;padding:7px 12px;font-size:9px;font-weight:800;letter-spacing:.18em;text-transform:uppercase;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between}
+.end-bar{margin-top:12px;text-align:center;font-size:10px;font-weight:800;letter-spacing:.22em;color:#475569;background:#f1f5f9;border:1px dashed #94a3b8;border-radius:8px;padding:5px}
+.room-grid{display:grid;gap:16px;margin-top:0}
+.col-head{font-size:9px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;margin-bottom:6px}
+.absent-seat{opacity:.45;background:repeating-linear-gradient(45deg,#f8fafc,#f8fafc 4px,#fee2e2 4px,#fee2e2 6px)!important}
+
+/* Seat context menu */
+.seat-ctx-menu {
+  position: fixed;
+  z-index: 1000;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  min-width: 180px;
+  overflow: hidden;
+  animation: ctxPop .12s ease;
+}
+@keyframes ctxPop { from{opacity:0;transform:scale(.95)} to{opacity:1;transform:none} }
+.seat-ctx-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 9px 14px;
+  border: 0;
+  background: transparent;
+  font-size: 12.5px;
+  cursor: pointer;
+  color: #1e293b;
+  font-family: inherit;
+}
+.seat-ctx-menu button:hover { background: #f1f5f9; }
+.seat-ctx-menu button.danger { color: #dc2626; }
+.seat-ctx-menu .ctx-sep { height: 1px; background: #f1f5f9; margin: 2px 0; }
+.seat-ctx-menu .ctx-info { padding: 7px 14px; font-size: 11px; color: #94a3b8; border-bottom: 1px solid #f1f5f9; }
+
+/* Print-only: section-wise plan */
+.print-sec-page {
+  width: 210mm; height: 296mm;
+  padding: 10mm; box-sizing: border-box;
+  background: #fff; color: #000;
+  font-family: Arial, sans-serif;
+  page-break-after: always; break-after: page;
+  overflow: hidden;
+}
+.print-sec-page:last-child { page-break-after: auto; break-after: auto; }
+</style>
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm"><h1>Seating Plan</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#f59e0b,#d97706)">💺</div>
+      <div><div class="tool-brand-name">Seating Plan</div><div class="tool-brand-sub">Auto-generate &amp; manage</div></div>
+    </div>
+    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+        <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnExclude">Exclude students…</button>
+      <button class="btn" id="btnPartialDay">Plan for a day…</button>
+      <button class="btn" id="btnPrintSec">Print section-wise</button>
+      <button class="btn" id="btnPrint">Print seating plan</button>
+      <button class="btn primary" id="btnGenerate">Generate plan</button>
+    </div>
+  </div></div>
+  <main>
+    <div class="page-head">
+      <div><h1>Seating plan</h1><p>Generate a mixed-class seating plan. Exclude absent/ill students — their seats print blank. Click two seats to swap them.</p></div>
+    </div>
+    <div class="mini-stats" id="stats"></div>
+    <div id="warnings"></div>
+    <div id="planBoard"></div>
+  </main>
+</div>
+<div id="modalRoot"></div>
+<div id="printRoot" style="display:none"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data, session, activeRoomId = null, selectedSeat = null, undoStack = [];
+const PALETTE_LOCAL = ['#2563eb','#d97706','#db2777','#7c3aed','#0891b2','#16a34a','#ea580c','#4f46e5','#0f766e','#be123c'];
+
+function init() {
+  data = getSuiteData();
+  const sess = getSession();
+  if (sess && (sess.role === 'admin' || sess.role === 'seating')) {
+    session = sess;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else document.getElementById('loginGate').style.display = 'grid';
+}
+
+document.getElementById('loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = document.getElementById('lgU').value.trim().toLowerCase();
+  const p = document.getElementById('lgP').value;
+  const user = data.users.find(x => x.username.toLowerCase() === u);
+  if (user && (user.role === 'admin' || user.role === 'seating') && hashPassword(u, p) === user.passwordHash) {
+    setSession({...user}); session = user;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else document.getElementById('lgErr').textContent = 'Wrong credentials or insufficient access.';
+});
+
+function showApp() { document.getElementById('app').hidden = false;
+  initProjectWidget(()=>data,(newData)=>{data=newData;render();}); render(); }
+
+/* ---- helpers ---- */
+function enabledRooms() { return (data.rooms || []).filter(r => r.enabled !== false); }
+function roomCap(room) { return (room.capacities || []).reduce((s, col) => s + col.reduce((a, b) => a + b, 0), 0); }
+function totalStudents() { return (data.sections || []).reduce((n, s) => n + s.students.length, 0); }
+function smap() {
+  const m = new Map();
+  allStudents(data).forEach(s => m.set(s.id, s));
+  return m;
+}
+function seatKey(roomId, c, r, i) { return roomId + '|c' + c + '|r' + r + '|s' + i; }
+function studentsInRoom(roomId, map) {
+  if (!data.plan?.seats) return [];
+  const out = [];
+  Object.entries(data.plan.seats).forEach(([k, id]) => { if (k.startsWith(roomId + '|')) { const s = map.get(id); if (s) out.push(s); } });
+  return out;
+}
+function excludedIds() {
+  const ids = new Set();
+  (data.unplanned || []).forEach(u => {
+    const sec = (data.sections || []).find(s => s.id === u.secId);
+    if (sec) u.rolls.forEach(r => { const st = sec.students.find(s => s.roll === r); if (st) ids.add(st.id); });
+  });
+  return ids;
+}
+function hexToRgba(hex, a) {
+  const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+  if (!m) return `rgba(100,116,139,${a})`;
+  return `rgba(${parseInt(m[1],16)},${parseInt(m[2],16)},${parseInt(m[3],16)},${a})`;
+}
+
+/* ---- seating generation ---- */
+/* ---- Room attendance credentials ----
+   Auto-generated once per room: username + 8-digit PIN.
+   Stored in data.roomCredentials[roomId] = {username, pin, passwordHash}
+   Printed at bottom of each room's seat-plan page.
+   Teachers use this to login to the attendance tool for that room. */
+function getRoomCredentials(roomId, roomName) {
+  if (!data.roomCredentials) data.roomCredentials = {};
+  if (!data.roomCredentials[roomId]) {
+    /* Generate username from room name: lowercase, spaces→_, strip special chars */
+    const username = (roomName || 'room')
+      .toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '').slice(0, 20)
+      + '_' + roomId.slice(-4);
+    /* 8-digit PIN: deterministic from roomId so it's stable */
+    let hash = 0;
+    for (let i = 0; i < roomId.length; i++) hash = ((hash << 5) - hash) + roomId.charCodeAt(i);
+    const pin = String(Math.abs(hash) % 100000000).padStart(8, '0');
+    const passwordHash = sha256Hex('examsuite|' + username + '|' + pin);
+    data.roomCredentials[roomId] = { username, pin, passwordHash };
+    saveSuiteData(data);
+  }
+  return data.roomCredentials[roomId];
+}
+
+function ensureRoomCredentials() {
+  /* Called when generating a plan — ensure every room has credentials */
+  (data.rooms || []).forEach(room => getRoomCredentials(room.id, room.name));
+}
+
+function generatePartialDayPlan(dates, classFilter, sectionFilter) {
+  /* Store the partial day context for later use in other forms */
+  if(!data.partialDayContext) data.partialDayContext = {};
+  data.partialDayContext = { dates, classFilter: [...classFilter], sectionFilter: Object.fromEntries([...sectionFilter].map(([k,v])=>[k,[...v]])) };
+  generatePlan(classFilter, sectionFilter);
+  if(data.plan) {
+    toast('Plan generated for dates: ' + dates.map(d=>fmtDM(d)).join(', '));
+  }
+}
+
+
+/* Auto-fill unassigned students into empty seats (skip excluded students) */
+function autoFillUnassigned() {
+  if (!data.plan) return;
+  const excluded = excludedIds();
+  const toPlace = (data.plan.unassigned || []).filter(id => !excluded.has(id));
+  if (!toPlace.length) { toast('No students to place', 'error'); return; }
+
+  undoStack.push({ seats: { ...data.plan.seats }, unassigned: [...(data.plan.unassigned || [])] });
+  if (undoStack.length > 30) undoStack.shift();
+
+  let placed = 0;
+  const rooms = enabledRooms();
+
+  for (const stuId of toPlace) {
+    let done = false;
+    for (const room of rooms) {
+      if (done) break;
+      for (let cc = 0; cc < room.columns && !done; cc++) {
+        const col = room.capacities[cc] || [];
+        for (let rr = 0; rr < col.length && !done; rr++) {
+          for (let ii = 0; ii < col[rr] && !done; ii++) {
+            const k = seatKey(room.id, cc, rr, ii);
+            if (!data.plan.seats[k]) {
+              data.plan.seats[k] = stuId;
+              data.plan.unassigned = data.plan.unassigned.filter(id => id !== stuId);
+              placed++;
+              done = true;
+            }
+          }
+        }
+      }
+    }
+  }
+
+  data.plan.editedAt = new Date().toISOString();
+  saveSuiteData(data);
+  render();
+  toast(placed + ' student' + (placed !== 1 ? 's' : '') + ' placed in empty seats'
+    + (data.plan.unassigned.length ? ' · ' + data.plan.unassigned.length + ' still unplaced (no empty seats)' : ''));
+}
+
+function generatePlan(classFilter, sectionFilter) {
+  const rooms = enabledRooms().filter(r => roomCap(r) > 0);
+  if (!rooms.length) { toast('Add or enable rooms first', 'error'); return; }
+  const excluded = excludedIds();
+  let queues = sortedSections(data)
+    .filter(sec => {
+      if (classFilter && !classFilter.has(sec.classId)) return false;
+      if (sectionFilter && sectionFilter.has(sec.classId)) {
+        const entry = sectionFilter.get(sec.classId);
+        /* New format: {secIds: Set, types: Set} */
+        if (entry && entry.secIds) {
+          return entry.secIds.has(sec.id);
+        }
+        /* Legacy format: flat Set of type strings */
+        const types = entry;
+        if (types.has && types.has('ALL')) return true;
+        const isTech = sec.name.trim().toUpperCase() === 'T';
+        if (types.has && types.has('T') && isTech) return true;
+        if (types.has && types.has('G') && !isTech) return true;
+        return false;
+      }
+      return true;
+    })
+    .map(sec => ({ sec, students: sec.students.filter(s => !excluded.has(s.id)), ptr: 0 }))
+    .filter(q => q.students.length);
+  if (!queues.length) { toast('No students to place', 'error'); return; }
+
+  const totalStu = queues.reduce((n, q) => n + q.students.length, 0);
+  /* Use minimum rooms needed */
+  const usedRooms = [];
+  let accum = 0;
+  for (const r of rooms) { if (accum < totalStu) { usedRooms.push(r); accum += roomCap(r); } else break; }
+
+  const plan = { seats: {}, unassigned: [], createdAt: new Date().toISOString(), roomIds: usedRooms.map(r => r.id) };
+
+  /* ---- Strict class-separation seating algorithm ----
+     Rules enforced (strict):
+     1. Within a bench (desk): no two ADJACENT seats from the same class.
+        For 3-seat bench: seats [0,1,2] → classes must alternate (0≠1, 1≠2).
+        Seats 0 and 2 may be the same class (they are not adjacent).
+     2. Between adjacent columns at the same desk row: 
+        the classes in column[c] desk[r] and column[c+1] desk[r] must differ
+        at every seat position.
+     
+     Algorithm: assign seat by seat across the entire room using a greedy
+     approach. For each seat position (room, col, row, seatIdx):
+       - Find the queue with the most remaining students
+       - Whose class differs from the seat to the LEFT (seatIdx-1 in same desk)
+       - And differs from the class in the SAME position in the previous column
+       - Fallback: relax the inter-column constraint
+       - Final fallback: relax all constraints
+  */
+
+  /* Build a student→classId lookup from queues */
+  const queueByClass = new Map(); /* classId → [queues] */
+  queues.forEach(q => {
+    if (!queueByClass.has(q.sec.classId)) queueByClass.set(q.sec.classId, []);
+    queueByClass.get(q.sec.classId).push(q);
+  });
+
+  /* Pick the best student from queues satisfying class constraints */
+  /* Returns {stu, classId} or null */
+  function pickStudent(forbiddenClasses) {
+    const sorted = queues
+      .filter(q => q.ptr < q.students.length)
+      .sort((a, b) => (b.students.length - b.ptr) - (a.students.length - a.ptr));
+    let chosen = null;
+    for (const q of sorted) {
+      if (!forbiddenClasses.has(q.sec.classId)) { chosen = q; break; }
+    }
+    if (!chosen && sorted.length) chosen = sorted[0];
+    if (!chosen) return null;
+    return { stu: chosen.students[chosen.ptr++], classId: chosen.sec.classId };
+  }
+
+  for (const room of usedRooms) {
+    /* Track what class sits at each (col, row, seatIdx) position */
+    const placed = new Map(); /* "c|r|i" → classId */
+
+    for (let c = 0; c < room.columns; c++) {
+      const col = room.capacities[c] || [];
+      for (let r = 0; r < col.length; r++) {
+        const deskCap = col[r];
+        for (let i = 0; i < deskCap; i++) {
+          const forbidden = new Set();
+
+          /* Rule 1: adjacent seat in same desk (seatIdx i-1 and i+1) */
+          if (i > 0) {
+            const leftKey = c + '|' + r + '|' + (i - 1);
+            const leftClass = placed.get(leftKey);
+            if (leftClass) forbidden.add(leftClass);
+          }
+          if (i < deskCap - 1) {
+            /* Look ahead: if next seat is already filled (shouldn't be, but safety) */
+            const rightKey = c + '|' + r + '|' + (i + 1);
+            const rightClass = placed.get(rightKey);
+            if (rightClass) forbidden.add(rightClass);
+          }
+
+          /* Rule 2: same desk row in PREVIOUS column, same seat index */
+          if (c > 0) {
+            const prevColKey = (c - 1) + '|' + r + '|' + i;
+            const prevClass = placed.get(prevColKey);
+            if (prevClass) forbidden.add(prevClass);
+          }
+
+          /* Rule 2b: same desk row in NEXT column (look-ahead if already placed) */
+          if (c < room.columns - 1) {
+            const nextColKey = (c + 1) + '|' + r + '|' + i;
+            const nextClass = placed.get(nextColKey);
+            if (nextClass) forbidden.add(nextClass);
+          }
+
+          const picked = pickStudent(forbidden);
+          if (!picked) continue; /* No students left */
+
+          plan.seats[seatKey(room.id, c, r, i)] = picked.stu.id;
+          placed.set(c + '|' + r + '|' + i, picked.classId);
+        }
+      }
+    }
+  }
+  queues.forEach(q => { for (let i = q.ptr; i < q.students.length; i++) plan.unassigned.push(q.students[i].id); });
+  data.plan = plan;
+  ensureRoomCredentials();
+  undoStack = []; selectedSeat = null;
+  activeRoomId = usedRooms[0]?.id || null;
+  saveSuiteData(data);
+  render();
+  toast(`Plan generated: ${totalStu} students in ${usedRooms.length} rooms`);
+}
+
+/* ---- render ---- */
+function render() {
+  const rooms = enabledRooms();
+  const sm = smap();
+  const totalSeats = rooms.reduce((n, r) => n + roomCap(r), 0);
+  const seated = data.plan ? Object.keys(data.plan.seats || {}).length : 0;
+  document.getElementById('stats').innerHTML = [
+    ['Students', totalStudents(), (data.sections || []).length + ' sections'],
+    ['Rooms', rooms.length, totalSeats + ' total seats'],
+    ['Seated', seated, data.plan ? Math.round(seated / totalStudents() * 100) + '% of roster' : 'No plan yet'],
+    ['Unassigned', data.plan?.unassigned?.length || 0, 'Not in any room']
+  ].map(([k, v, s]) => `<div class="mini-stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+
+  const w = [];
+  if (!data.plan) w.push(`<div class="notice info">ℹ️ No seating plan yet. Click <b>Generate plan</b> to create one.</div>`);
+  else if (data.plan.unassigned?.length) {
+    const unassigned = (data.plan.unassigned || []).filter(id => !excludedIds().has(id));
+    if (unassigned.length) {
+      /* Count empty usable seats */
+      let emptySeats = 0;
+      enabledRooms().forEach(room => {
+        for (let cc = 0; cc < room.columns; cc++) {
+          const col = room.capacities[cc] || [];
+          for (let rr = 0; rr < col.length; rr++) {
+            for (let ii = 0; ii < col[rr]; ii++) {
+              if (!data.plan.seats[seatKey(room.id, cc, rr, ii)]) emptySeats++;
+            }
+          }
+        }
+      });
+      const canFit = Math.min(unassigned.length, emptySeats);
+      w.push(
+        '<div class="notice bad" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">'
+        + '<span>\u26a0 ' + unassigned.length + ' student' + (unassigned.length>1?'s have':' has')
+        + ' no seat. ' + emptySeats + ' empty seat' + (emptySeats!==1?'s':'') + ' available in plan.</span>'
+        + (canFit > 0
+          ? '<button class="btn small primary" id="btnAutoFillNow">\u26a1 Auto-fill ' + canFit + ' into empty seats</button>'
+          : '<span>No empty seats — add rooms or regenerate.</span>')
+        + '</div>'
+      );
+    }
+  }
+  document.getElementById('warnings').innerHTML = w.join('');
+
+  if (!data.plan) { document.getElementById('planBoard').innerHTML = ''; return; }
+
+  const rosters = rooms.map(r => ({ room: r, students: studentsInRoom(r.id, sm) })).filter(x => x.students.length);
+  if (!activeRoomId || !rosters.some(x => x.room.id === activeRoomId)) activeRoomId = rosters[0]?.room.id || null;
+
+  const tabs = rosters.map(x => {
+    const pct = roomCap(x.room) ? Math.round(x.students.length / roomCap(x.room) * 100) : 0;
+    return `<button class="room-tab ${x.room.id === activeRoomId ? 'active' : ''}" data-rt="${esc(x.room.id)}">
+      <div class="rn"><span>${esc(x.room.name)}</span><span class="small muted">${x.students.length}/${roomCap(x.room)}</span></div>
+      <div class="rs">${x.room.columns} col · ${(x.room.capacities||[]).reduce((n,c)=>n+c.length,0)} desks</div>
+      <div class="bar"><i style="width:${pct}%"></i></div>
+    </button>`;
+  }).join('');
+
+  const activeRoster = rosters.find(x => x.room.id === activeRoomId);
+  const frameHtml = activeRoster ? buildRoomFrame(activeRoster.room, sm) : '<p class="muted">No students in this room.</p>';
+
+  document.getElementById('planBoard').innerHTML = `
+    <div class="room-tabs" id="roomTabs">${tabs}</div>
+    <div class="panel" style="margin-top:12px">
+      <div class="panel-head">
+        <div>
+          <h2>${esc(activeRoster?.room.name || '')}</h2>
+          <p class="muted small">${activeRoster ? activeRoster.students.length + ' students seated' : ''}</p>
+        </div>
+        <div style="display:flex;gap:7px">
+          ${undoStack.length ? '<button class="btn small" id="btnUndo">↩ Undo swap</button>' : ''}
+          <span class="chip" style="font-size:11px">Click seat → click another to swap</span>
+        </div>
+      </div>
+      <div style="padding:16px;overflow-x:auto">${frameHtml}</div>
+    </div>`;
+
+  /* (room-tab clicks now handled by top-level delegation) */
+
+}
+
+function buildRoomFrame(room, sm) {
+  const ex = excludedIds();
+  const cols = Array.from({ length: room.columns }, (_, c) => c);
+  const colsHtml = cols.map(c => {
+    const col = room.capacities[c] || [];
+    const benches = col.map((cap, r) => {
+      const seats = Array.from({ length: cap }, (_, i) => {
+        const key = seatKey(room.id, c, r, i);
+        const stuId = data.plan?.seats?.[key];
+        const stu = stuId ? sm.get(stuId) : null;
+        const isAbsent = stu && ex.has(stu.id);
+        const color = stu ? stu.classColor : '#94a3b8';
+        const sel = selectedSeat === key;
+        if (stu) {
+          return `<button class="seat-btn occupied ${isAbsent ? 'absent-seat' : ''} ${sel ? 'selected' : ''}" data-seat="${esc(key)}"
+            style="border-left-color:${color};background:${hexToRgba(color, .08)}"
+            title="${esc(stu.roll)} · ${esc(stu.className)}-${esc(stu.sectionName)}${isAbsent ? ' [EXCLUDED]' : ''}">
+            <span class="roll">${esc(stu.roll)}</span>
+            <span class="sname">${esc(stu.className)}-${esc(stu.sectionName)}</span>
+          </button>`;
+        }
+        return `<button class="seat-btn empty" data-seat="${esc(key)}" title="Empty seat">Empty</button>`;
+      }).join('');
+      return `<div class="bench ${cap > 1 ? 'mixed' : ''}"><div class="bench-row" style="grid-template-columns:repeat(${cap},1fr)">${seats}</div></div>`;
+    }).join('');
+    return `<div><div class="col-head">Col ${c + 1}</div>${benches}</div>`;
+  }).join('');
+  return `<div class="board-bar"><span>FRONT (BOARD)</span><span style="font-size:8px;opacity:.7">${esc(room.door || 'front-left')}</span></div>
+    <div class="room-grid" style="grid-template-columns:repeat(${room.columns},1fr)">${colsHtml}</div>
+    <div class="end-bar">END</div>`;
+}
+
+/* ---- Context menu system ---- */
+let ctxMenu = null;
+
+function closeCtxMenu() {
+  if(ctxMenu){ ctxMenu.remove(); ctxMenu=null; }
+}
+
+function showCtxMenu(e, key) {
+  e.preventDefault();
+  closeCtxMenu();
+  const sm2 = smap();
+  const stuId = data.plan?.seats?.[key];
+  const stu = stuId ? sm2.get(stuId) : null;
+  const ex = excludedIds();
+  const isAbsent = stu && ex.has(stu.id);
+
+  // Parse key to get position info
+  const parts = key.split('|');
+  const roomId = parts[0];
+  const c2 = parseInt(parts[1].replace('c',''));
+  const r2 = parseInt(parts[2].replace('r',''));
+  const i2 = parseInt(parts[3].replace('s',''));
+  const room = (data.rooms||[]).find(r=>r.id===roomId);
+
+  ctxMenu = document.createElement('div');
+  ctxMenu.className = 'seat-ctx-menu';
+
+  let html = '';
+  if(stu) {
+    html += `<div class="ctx-info">
+      <b>${esc(stu.roll)}</b> · ${esc(stu.className)}-${esc(stu.sectionName)}
+      ${stu.name ? `<br>${esc(stu.name)}` : ''}
+      <br>Col ${c2+1} · Desk ${r2+1} · Seat ${i2+1}
+    </div>`;
+    html += `<button data-ctx="swap">🔄 Swap / move seat</button>`;
+    html += `<button data-ctx="move-modal">📦 Move to another room…</button>`;
+    html += `<div class="ctx-sep"></div>`;
+    if(isAbsent) {
+      html += `<button data-ctx="unexclude">✅ Mark as present (include)</button>`;
+    } else {
+      html += `<button data-ctx="exclude">🚫 Mark as absent (exclude from print)</button>`;
+    }
+    html += `<div class="ctx-sep"></div>`;
+    html += `<button data-ctx="empty" class="danger">🗑 Empty this seat</button>`;
+  } else {
+    html += `<div class="ctx-info">Empty seat · Col ${c2+1} · Desk ${r2+1} · Seat ${i2+1}</div>`;
+    // Find unassigned students to fill
+    const unassigned = (data.plan?.unassigned||[]).slice(0,15);
+    if(unassigned.length) {
+      html += `<button data-ctx="fill-auto">⚡ Auto-fill from unassigned</button>`;
+      html += `<div class="ctx-sep"></div>`;
+      unassigned.forEach(id=>{
+        const s=sm2.get(id);
+        if(s) html+=`<button data-ctx="fill:${esc(id)}">${esc(s.roll)} (${esc(s.className)}-${esc(s.sectionName)})</button>`;
+      });
+    } else {
+      html += `<button disabled style="color:#94a3b8;cursor:default">No unassigned students</button>`;
+    }
+  }
+  ctxMenu.innerHTML = html;
+
+  // Position
+  const vw = window.innerWidth, vh = window.innerHeight;
+  let left = e.clientX, top = e.clientY;
+  document.body.appendChild(ctxMenu);
+  const rect = ctxMenu.getBoundingClientRect();
+  if(left + rect.width > vw - 10) left = vw - rect.width - 10;
+  if(top + rect.height > vh - 10) top = vh - rect.height - 10;
+  ctxMenu.style.left = left + 'px';
+  ctxMenu.style.top  = top  + 'px';
+
+  ctxMenu.querySelectorAll('button[data-ctx]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.ctx;
+      closeCtxMenu();
+      handleSeatAction(act, key, stu);
+    });
+  });
+
+  // Close on outside click
+  setTimeout(()=>{
+    document.addEventListener('click', closeCtxMenu, {once:true});
+    document.addEventListener('contextmenu', closeCtxMenu, {once:true});
+  }, 10);
+}
+
+function handleSeatAction(act, key, stu) {
+  const sm2 = smap();
+  if(act === 'swap') {
+    // Classic swap mode
+    if(!selectedSeat) { selectedSeat=key; render(); toast('Now click another seat to swap'); }
+    else { doSwap(selectedSeat, key); }
+    return;
+  }
+  if(act === 'empty') {
+    if(!stu) return;
+    undoStack.push({seats:{...data.plan.seats},unassigned:[...(data.plan.unassigned||[])]});
+    delete data.plan.seats[key];
+    if(!data.plan.unassigned.includes(stu.id)) data.plan.unassigned.push(stu.id);
+    data.plan.editedAt = new Date().toISOString();
+    saveSuiteData(data); render(); toast(esc(stu.roll)+' seat emptied');
+    return;
+  }
+  if(act === 'fill-auto') {
+    const unass = data.plan?.unassigned||[];
+    if(!unass.length){toast('No unassigned students','error');return;}
+    undoStack.push({seats:{...data.plan.seats},unassigned:[...(data.plan.unassigned||[])]});
+    const id = unass[0];
+    data.plan.seats[key] = id;
+    data.plan.unassigned = unass.filter(x=>x!==id);
+    const s=sm2.get(id);
+    data.plan.editedAt = new Date().toISOString();
+    saveSuiteData(data); render(); toast((s?esc(s.roll):'Student')+' placed');
+    return;
+  }
+  if(act.startsWith('fill:')) {
+    const id = act.slice(5);
+    undoStack.push({seats:{...data.plan.seats},unassigned:[...(data.plan.unassigned||[])]});
+    data.plan.seats[key] = id;
+    data.plan.unassigned = (data.plan.unassigned||[]).filter(x=>x!==id);
+    const s=sm2.get(id);
+    data.plan.editedAt = new Date().toISOString();
+    saveSuiteData(data); render(); toast((s?esc(s.roll):'Student')+' placed');
+    return;
+  }
+  if(act === 'exclude') {
+    if(!stu) return;
+    if(!data.unplanned) data.unplanned=[];
+    let u=data.unplanned.find(x=>x.secId===stu.sectionId);
+    if(!u){u={secId:stu.sectionId,rolls:[]};data.unplanned.push(u);}
+    if(!u.rolls.includes(stu.roll)) u.rolls.push(stu.roll);
+    saveSuiteData(data); render(); toast(esc(stu.roll)+' marked absent');
+    return;
+  }
+  if(act === 'unexclude') {
+    if(!stu) return;
+    const u=data.unplanned?.find(x=>x.secId===stu.sectionId);
+    if(u) u.rolls=u.rolls.filter(r=>r!==stu.roll);
+    saveSuiteData(data); render(); toast(esc(stu.roll)+' marked present');
+    return;
+  }
+  if(act === 'move-modal') {
+    if(!stu) return;
+    const rooms2=enabledRooms();
+    const curRoomId2=key.split('|')[0];
+    openModal({
+      title:'Move '+stu.roll+' to another room',
+      body:`<div class="field"><label>Select destination room</label>
+        <select id="mvDestRoom">${rooms2.filter(r=>r.id!==curRoomId2).map(r=>`<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select>
+      </div>`,
+      footer:`<button class="btn" id="mvCancel">Cancel</button><button class="btn primary" id="mvGo">Move</button>`
+    });
+    document.getElementById('mvCancel').addEventListener('click', closeModal);
+    document.getElementById('mvGo').addEventListener('click', ()=>{
+      const destId = document.getElementById('mvDestRoom').value;
+      const destRoom = rooms2.find(r=>r.id===destId);
+      if(!destRoom){toast('Room not found','error');return;}
+      // Find first free seat in dest room
+      let placed=false;
+      for(let cc=0;cc<destRoom.columns;cc++){
+        const col=destRoom.capacities[cc]||[];
+        for(let rr=0;rr<col.length;rr++){
+          for(let ii=0;ii<col[rr];ii++){
+            const dk=seatKey(destRoom.id,cc,rr,ii);
+            if(!data.plan.seats[dk]){
+              undoStack.push({seats:{...data.plan.seats},unassigned:[...(data.plan.unassigned||[])]});
+              data.plan.seats[dk]=stu.id;
+              delete data.plan.seats[key];
+              data.plan.editedAt=new Date().toISOString();
+              placed=true;break;
+            }
+          }
+          if(placed)break;
+        }
+        if(placed)break;
+      }
+      if(!placed){toast('No free seat in '+destRoom.name,'error');return;}
+      activeRoomId=destId;
+      saveSuiteData(data);closeModal();render();toast(esc(stu.roll)+' moved to '+esc(destRoom.name));
+    });
+    return;
+  }
+}
+
+function doSwap(a, b) {
+  undoStack.push({seats:{...data.plan.seats},unassigned:[...(data.plan.unassigned||[])]});
+  if(undoStack.length > 30) undoStack.shift();
+  const sa = data.plan.seats[a]||null, sb = data.plan.seats[b]||null;
+  if(sb) data.plan.seats[a]=sb; else delete data.plan.seats[a];
+  if(sa) data.plan.seats[b]=sa; else delete data.plan.seats[b];
+  data.plan.editedAt=new Date().toISOString();
+  selectedSeat=null;
+  saveSuiteData(data);render();
+  toast(sa&&sb?'Students swapped':'Student moved');
+}
+
+function onSeatClick(key) {
+  if(selectedSeat && selectedSeat !== key){
+    doSwap(selectedSeat, key);
+    return;
+  }
+  if(selectedSeat === key){ selectedSeat=null; render(); return; }
+  if(!data.plan?.seats?.[key]){
+    // Right-click style: show fill menu on left-click for empty seats
+    return; // handled by context menu
+  }
+  selectedSeat=key; render();
+}
+
+function undoSwap() {
+  if (!undoStack.length) return;
+  const snap = undoStack.pop();
+  data.plan.seats = snap.seats;
+  data.plan.unassigned = snap.unassigned;
+  selectedSeat = null;
+  saveSuiteData(data);
+  render();
+  toast('Swap undone');
+}
+
+/* ---- print ---- */
+function buildPrintHTML(excludeAbsent, showClass=true) {
+  const sm = smap();
+  const ex = excludeAbsent ? excludedIds() : new Set();
+  const rooms = enabledRooms();
+  const logo = data.school.logo;
+  return rooms.map(room => {
+    const stuInRoom = studentsInRoom(room.id, sm);
+    if (!stuInRoom.length) return '';
+    /* Section summary */
+    const secCounts = new Map();
+    stuInRoom.filter(s => !ex.has(s.id)).forEach(s => {
+      const k = s.className + '-' + s.sectionName;
+      secCounts.set(k, (secCounts.get(k) || 0) + 1);
+    });
+    const sumRows = [...secCounts.entries()].map(([k, n]) => `<tr><td style="border:.5mm solid #000;padding:1mm 2mm">${esc(k)}</td><td style="border:.5mm solid #000;padding:1mm 2mm;text-align:center">${n}</td></tr>`).join('');
+    const total = [...secCounts.values()].reduce((a, b) => a + b, 0);
+    /* Bench grid */
+    const cols = Array.from({ length: room.columns }, (_, c) => c);
+    const colsHtml = cols.map(c => {
+      const col = room.capacities[c] || [];
+      const benches = col.map((cap, r) => {
+        const seats = Array.from({ length: cap }, (_, i) => {
+          const key = seatKey(room.id, c, r, i);
+          const stuId = data.plan?.seats?.[key];
+          const stu = stuId ? sm.get(stuId) : null;
+          const show = stu && !ex.has(stu.id);
+                    const dispRoll = show ? esc(stu.roll) : '';
+          const dispClass = (show && showClass) ? esc(stu.className) + '-' + esc(stu.sectionName) : '';
+          return '<div style="border:0;border-left:.4mm solid #000;padding:.8mm;min-height:12mm;'
+            + 'display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;'
+            + (!show ? 'background:#f9fafb' : '') + '">'
+            + '<span style="font-size:9pt;font-weight:900;line-height:1.1">' + dispRoll + '</span>'
+            + (dispClass ? '<span style="font-size:6.5pt;font-weight:600">' + dispClass + '</span>' : '')
+            + '</div>';
+        }).join('');
+        return `<div style="border:.6mm solid #000;border-radius:1mm;overflow:hidden;display:grid;grid-template-columns:repeat(${cap},1fr);margin-bottom:2mm">${seats}</div>`;
+      }).join('');
+      return `<div>${benches}</div>`;
+    }).join('');
+    return `<div style="width:${data.settings?.printOrient==='landscape'?'297mm':'210mm'};height:${data.settings?.printOrient==='landscape'?'209mm':'296mm'};padding:10mm;box-sizing:border-box;font-family:Arial,sans-serif;font-size:10pt;color:#000;page-break-after:always;break-after:page;display:flex;flex-direction:column;overflow:hidden">
+      <table style="width:100%;border-collapse:collapse;margin-bottom:3mm">
+        <tr>
+          ${logo ? `<td style="width:14mm;text-align:center;vertical-align:middle"><img src="${logo}" style="max-height:12mm;max-width:12mm;object-fit:contain"></td>` : ''}
+          <td><div style="font-size:13pt;font-weight:900">${esc(data.school.name || 'School')}</div><div style="font-size:8pt">${esc(data.school.examTitle || '')}</div></td>
+          <td style="text-align:right;font-size:28pt;font-weight:900;line-height:1">${esc(room.name)}</td>
+        </tr>
+      </table>
+      <div style="border:.8mm solid #000;border-radius:0;padding:1.5mm;font-size:11pt;font-weight:900;letter-spacing:.3em;text-align:center;margin-bottom:3mm">FRONT (BOARD)</div>
+      <div style="display:grid;grid-template-columns:repeat(${room.columns},1fr);gap:4mm">${colsHtml}</div>
+      <div style="border:.8mm solid #000;padding:1.5mm;font-size:11pt;font-weight:900;letter-spacing:.3em;text-align:center;margin-top:3mm">END</div>
+      <table style="width:100%;border-collapse:collapse;margin-top:3mm">
+        ${sumRows}
+        <tr><td style="border:.5mm solid #000;padding:1mm 2mm;font-weight:900">Total${excludeAbsent ? ' (present)' : ''}</td><td style="border:.5mm solid #000;padding:1mm 2mm;text-align:center;font-weight:900">${total}</td></tr>
+      </table>
+      <div style="margin-top:3mm;border-top:.4mm solid #ccc;padding-top:2mm;display:flex;justify-content:space-between;align-items:flex-end">
+        <div style="font-size:6.5pt;color:#374151;line-height:1.4">
+          ${(()=>{ const cred=getRoomCredentials(room.id,room.name); return '<b>Room Login for Attendance</b><br>Username: <code style=background:#f1f5f9;padding:0 3px;border-radius:3px>'+esc(cred.username)+'</code> &nbsp; PIN: <code style=background:#f1f5f9;padding:0 3px;border-radius:3px;letter-spacing:.1em>'+esc(cred.pin)+'</code>'; })()}
+        </div>
+        <div style="font-size:6pt;color:#94a3b8">© Devkota Sir · ExamSuite</div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+/* ---- button handlers ---- */
+document.getElementById('btnGenerate').addEventListener('click', () => generatePlan(null));
+
+document.getElementById('btnPrintSec')?.addEventListener('click', () => {
+  if (!data.plan) { toast('Generate a plan first', 'error'); return; }
+  printSectionWisePlan();
+});
+
+function printSectionWisePlan() {
+  if(!data.plan) { toast('Generate a plan first','error'); return; }
+
+  /* Ask for orientation */
+  openModal({
+    title: 'Print section-wise seat plan',
+    body: `<div class="form-grid">
+      <div class="field"><label>Paper orientation</label>
+        <select id="swOrient"><option value="portrait">A4 Portrait</option><option value="landscape" selected>A4 Landscape</option></select>
+      </div>
+      <div class="field"><label>Show names</label>
+        <select id="swShowNames"><option value="yes" selected>Yes (if available)</option><option value="no">No (roll only)</option></select>
+      </div>
+    </div>`,
+    footer: `<button class="btn" id="swCancel">Cancel</button><button class="btn primary" id="swPrint">Print</button>`
+  });
+  document.getElementById('swCancel').addEventListener('click', closeModal);
+  document.getElementById('swPrint').addEventListener('click', () => {
+    const orient = document.getElementById('swOrient').value;
+    const showNames = document.getElementById('swShowNames').value === 'yes';
+    closeModal();
+    doSectionWisePrint(orient, showNames);
+  });
+}
+
+function doSectionWisePrint(orient, showNames) {
+  const sm2 = smap();
+  const ex  = excludedIds();
+  const logo = data.school.logo;
+  let html   = '';
+
+  /* Helper: strip prefix from roll, return only the numeric suffix */
+  const shortRoll = roll => {
+    const m = String(roll).match(/(\d+)$/);
+    return m ? m[1] : String(roll);
+  };
+
+  sortedSections(data).forEach(sec => {
+    const stuList = sec.students.map(st => {
+      const info = sm2.get(st.id);
+      if (!info) return null;
+      let roomName = '';
+      for (const [k, id] of Object.entries(data.plan?.seats || {})) {
+        if (id === st.id) {
+          const room = (data.rooms || []).find(r => r.id === k.split('|')[0]);
+          roomName = room?.name || '?';
+          break;
+        }
+      }
+      return { roll: st.roll, name: st.name || '', roomName, absent: ex.has(st.id) };
+    }).filter(Boolean);
+
+    if (!stuList.length) return;
+
+    /* 2-column layout: even split (left gets +1 if odd) */
+    const half = Math.ceil(stuList.length / 2);
+    const leftCol  = stuList.slice(0, half);
+    const rightCol = stuList.slice(half);
+
+    /* Page dimensions */
+    const isLand = orient === 'landscape';
+    const pageW  = isLand ? '297mm' : '210mm';
+    const pageH  = isLand ? '210mm' : '297mm';
+    const bodyH  = isLand ? 182 : 272; /* mm available for table */
+    const rowCount = Math.max(leftCol.length, rightCol.length) + 1; /* +1 header */
+    const rh = Math.min(10, Math.max(4.5, bodyH / rowCount)).toFixed(2);
+    const fs = Math.min(9.5, Math.max(7, (bodyH / rowCount) * 0.85)).toFixed(1);
+    const fss = Math.max(6.5, Number(fs) - 0.5).toFixed(1); /* small font */
+
+    /* Columns per half: Roll | Name? | Room */
+    const nCols = showNames ? 3 : 2;
+    /* Width allocation (each half shares half the page width minus divider) */
+    const rollW  = 15;
+    const nameW  = showNames ? 35 : 0;
+    const roomW  = 25;
+
+    const thS = 'border:.4mm solid #000;padding:.7mm 1.2mm;background:#f8fafc;'
+              + 'font-size:' + fs + 'pt;font-weight:900;text-align:center';
+    const tdS = 'border:.4mm solid #000;padding:.7mm 1.2mm;'
+              + 'font-size:' + fs + 'pt;vertical-align:middle';
+
+    const headerLeft =
+      '<th style="' + thS + ';width:' + rollW + 'mm">Roll</th>'
+      + (showNames ? '<th style="' + thS + ';width:' + nameW + 'mm">Name</th>' : '')
+      + '<th style="' + thS + ';width:' + roomW + 'mm">Room</th>';
+
+    const headerRight =
+      '<th style="' + thS + ';border-left:1mm solid #000;width:' + rollW + 'mm">Roll</th>'
+      + (showNames ? '<th style="' + thS + ';width:' + nameW + 'mm">Name</th>' : '')
+      + '<th style="' + thS + ';width:' + roomW + 'mm">Room</th>';
+
+    const makeCell = (item, side) => {
+      if (!item) {
+        return '<td style="' + tdS + (side==='right'?';border-left:1mm solid #000':'') + '" colspan="' + nCols + '"></td>';
+      }
+      const rollDisp = shortRoll(item.roll);
+      const absStyle = item.absent ? ';color:#dc2626;font-weight:700' : '';
+      const leftBorder = side === 'right' ? ';border-left:1mm solid #000' : '';
+      return '<td style="' + tdS + leftBorder + ';font-weight:800;text-align:center' + absStyle + '">'
+              + rollDisp + (item.absent ? ' ⚠' : '') + '</td>'
+        + (showNames ? '<td style="' + tdS + absStyle + '">' + esc(item.name) + '</td>' : '')
+        + '<td style="' + tdS + ';text-align:center">' + esc(item.roomName || '—') + '</td>';
+    };
+
+    const rows = Array.from({ length: Math.max(leftCol.length, rightCol.length) }, (_, i) => {
+      const L = leftCol[i] || null;
+      const R = rightCol[i] || null;
+      return '<tr style="height:' + rh + 'mm">'
+        + makeCell(L, 'left')
+        + makeCell(R, 'right')
+        + '</tr>';
+    }).join('');
+
+    html += '<div style="width:' + pageW + ';height:' + pageH + ';padding:8mm;'
+          + 'box-sizing:border-box;background:#fff;color:#000;font-family:Arial,sans-serif;'
+          + 'page-break-after:always;break-after:page;overflow:hidden">'
+      /* Header */
+      + '<table style="width:100%;border-collapse:collapse;margin-bottom:3mm">'
+          + '<tr>'
+          + (logo ? '<td style="width:14mm;text-align:center;vertical-align:middle"><img src="' + logo + '" style="max-height:12mm;max-width:12mm;object-fit:contain"></td>' : '')
+          + '<td><div style="font-size:13pt;font-weight:900">' + esc(data.school.name || 'School') + '</div>'
+          + '<div style="font-size:8pt">' + esc(data.school.examTitle || '') + ' · Section-wise Seat Plan</div></td>'
+          + '<td style="text-align:right"><div style="font-size:14pt;font-weight:900">'
+          + esc(classLabel(data, sec.classId)) + ' — ' + esc(sec.name) + '</div>'
+          + '<div style="font-size:8pt">' + stuList.length + ' students</div></td>'
+          + '</tr>'
+        + '</table>'
+      /* Table */
+      + '<table style="width:100%;border-collapse:collapse;table-layout:fixed">'
+          + '<thead><tr>' + headerLeft + headerRight + '</tr></thead>'
+          + '<tbody>' + rows + '</tbody>'
+        + '</table>'
+      + '<div style="font-size:7pt;text-align:right;margin-top:2mm;color:#94a3b8">© Devkota Sir · ExamSuite</div>'
+      + '</div>';
+  });
+
+  if (!html) { toast('No students in plan', 'error'); return; }
+  const root = document.getElementById('printRoot');
+  root.innerHTML = html; root.style.display = 'block';
+  let ps = document.getElementById('__secpz');
+  if (!ps) { ps = document.createElement('style'); ps.id = '__secpz'; document.head.appendChild(ps); }
+  ps.textContent = '@page{size:A4 ' + orient + ';margin:0}'
+    + '@media print{'
+    + 'html,body{margin:0!important;padding:0!important;background:#fff!important}'
+    + 'body>*{display:none!important}'
+    + '#printRoot{display:block!important;margin:0!important;padding:0!important;'
+    +   '-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}'
+    + '#printRoot>div:last-child{page-break-after:auto!important;break-after:auto!important}'
+    + '}';
+  const old2 = document.title;
+  document.title = 'Section-wise — ' + data.school.name;
+  setTimeout(() => { window.print(); setTimeout(() => { document.title = old2; root.style.display = ''; }, 800); }, 100);
+}
+
+document.getElementById('btnPrint').addEventListener('click', () => {
+  if (!data.plan) { toast('Generate a plan first', 'error'); return; }
+  openModal({
+    title: 'Print seating plan',
+    sub: 'Optionally mark absent/ill students — their seats print blank.',
+    wide: true,
+    body:
+      '<div class="notice info" style="margin-bottom:10px">ℹ️ Click a roll number to mark absent. Their seat prints blank.</div>'
+      + '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">'
+      + '<label style="display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12.5px">'
+      + '<input type="checkbox" id="ppShowClass" checked style="width:14px;height:14px;accent-color:#2563eb">'
+      + ' Show class label on each seat</label>'
+      + '<button class="btn small" id="ppClear">Clear all marks</button>'
+      + '<span class="muted small" id="ppCount">0 marked</span></div>'
+      + '<div id="ppSections" style="max-height:300px;overflow:auto"></div>',
+    footer:
+      '<button class="btn" id="ppCancel">Cancel</button>'
+      + '<button class="btn secondary" id="ppPrintAll">Print all</button>'
+      + '<button class="btn primary" id="ppPrintMarked">Print with absents blank</button>'
+  });
+  const markedSet = new Set(excludedIds());
+  const sm2 = smap();
+  const seatedStudents = sortedSections(data).filter(sec =>
+    sec.students.some(st => Object.values(data.plan?.seats || {}).includes(st.id))
+  );
+  const render2 = () => {
+    const count = markedSet.size;
+    const countEl = document.getElementById('ppCount');
+    if (countEl) countEl.textContent = count + ' marked absent';
+
+    const container = document.getElementById('ppSections');
+    if (!container) return;
+
+    let html = '';
+    seatedStudents.forEach(sec => {
+      const inPlan = sec.students.filter(st =>
+        Object.values(data.plan.seats || {}).includes(st.id)
+      );
+      if (!inPlan.length) return;
+      html += '<div style="margin-bottom:12px">';
+      html += '<div style="font-weight:700;font-size:12.5px;margin-bottom:4px">'
+           + esc(classLabel(data, sec.classId)) + ' \u00b7 Section ' + esc(sec.name)
+           + '</div>';
+      html += '<div class="absent-list">';
+      inPlan.forEach(st => {
+        const isMarked = markedSet.has(st.id);
+        html += '<button type="button" class="absent-chip ' + (isMarked ? 'absent' : '') + '"'
+              + ' data-ppid="' + esc(st.id) + '">' + esc(st.roll) + '</button>';
+      });
+      html += '</div></div>';
+    });
+
+    if (!html) html = '<p class="muted small" style="padding:8px 0">No students in plan.</p>';
+    container.innerHTML = html;
+
+    container.querySelectorAll('[data-ppid]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (markedSet.has(btn.dataset.ppid)) markedSet.delete(btn.dataset.ppid);
+        else markedSet.add(btn.dataset.ppid);
+        render2();
+      });
+    });
+  };
+  render2();
+  document.getElementById('ppClear').addEventListener('click', () => { markedSet.clear(); render2(); });
+  document.getElementById('ppCancel').addEventListener('click', closeModal);
+  const doPrint = (exclude, showClass=true) => {
+    closeModal();
+    const html = buildPrintHTML(exclude, showClass);
+    if (!html) { toast('No seated students to print', 'error'); return; }
+    const root = document.getElementById('printRoot');
+    root.innerHTML = html;
+    root.style.display = 'block';
+    let ps = document.getElementById('__pz');
+      if (!ps) { ps = document.createElement('style'); ps.id = '__pz'; document.head.appendChild(ps); }
+      ps.textContent = '@page{size:A4 portrait;margin:0}'
+        + '@media print{'
+        + 'html,body{margin:0!important;padding:0!important;background:#fff!important}'
+        + 'body>*{display:none!important}'
+        + '#printRoot{display:block!important;margin:0!important;padding:0!important;'
+        +   '-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}'
+        + '#printRoot>div:last-child{page-break-after:auto!important;break-after:auto!important}'
+        + '}';
+      const old = document.title; document.title = 'Seating Plan — ' + data.school.name;
+      setTimeout(() => { window.print(); setTimeout(() => { document.title = old; document.getElementById('printRoot').style.display = 'none'; document.getElementById('printRoot').innerHTML = ''; }, 1000); }, 150);
+  };
+  document.getElementById('ppPrintAll').addEventListener('click', () => doPrint(false, document.getElementById('ppShowClass')?.checked !== false));
+  document.getElementById('ppPrintMarked').addEventListener('click', () => doPrint(true, document.getElementById('ppShowClass')?.checked !== false));
+});
+
+document.getElementById('btnExclude').addEventListener('click', () => {
+  if (!data.sections?.length) { toast('Add students first', 'error'); return; }
+  if (!data.unplanned) data.unplanned = [];
+  const tempUp = JSON.parse(JSON.stringify(data.unplanned));
+  const getT = secId => (tempUp.find(u => u.secId === secId) || {}).rolls || [];
+  const setT = (secId, rolls) => { const i = tempUp.findIndex(u => u.secId === secId); if (!rolls.length) { if (i >= 0) tempUp.splice(i, 1); } else if (i >= 0) tempUp[i].rolls = rolls; else tempUp.push({ secId, rolls }); };
+  openModal({
+    title: 'Exclude students from seating plan', wide: true,
+    body: `<div class="notice info">ℹ️ Excluded students won't be placed when generating the plan. Their seats print blank when "Print with absents blank" is used.</div><div id="exBody"></div>`,
+    footer: `<button class="btn" id="exClear">Clear all</button><button class="btn" id="exCancel">Cancel</button><button class="btn primary" id="exSave">Save</button>`
+  });
+  const renderEx = () => {
+    document.getElementById('exBody').innerHTML = sortedSections(data).filter(s => s.students.length).map(sec => {
+      const marked = getT(sec.id);
+      return `<div style="margin-bottom:12px">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:4px">${esc(classLabel(data, sec.classId))} · ${esc(sec.name)} ${marked.length ? `<span class="chip bad">${marked.length} excluded</span>` : ''}</div>
+        <div class="absent-list">${sec.students.map(st =>
+          `<button type="button" class="absent-chip ${marked.includes(st.roll) ? 'absent' : ''}" data-sec="${esc(sec.id)}" data-roll="${esc(st.roll)}">${esc(st.roll)}</button>`
+        ).join('')}</div>
+      </div>`;
+    }).join('');
+    document.getElementById('exBody').querySelectorAll('.absent-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r = getT(btn.dataset.sec); const i = r.indexOf(btn.dataset.roll);
+        if (i >= 0) r.splice(i, 1); else r.push(btn.dataset.roll);
+        setT(btn.dataset.sec, r); renderEx();
+      });
+    });
+  };
+  renderEx();
+  document.getElementById('exClear').addEventListener('click', () => { tempUp.length = 0; renderEx(); });
+  document.getElementById('exCancel').addEventListener('click', closeModal);
+  document.getElementById('exSave').addEventListener('click', () => {
+    data.unplanned = tempUp; saveSuiteData(data); closeModal(); render();
+    toast(tempUp.reduce((n, u) => n + u.rolls.length, 0) + ' students excluded');
+  });
+});
+
+document.getElementById('btnPartialDay').addEventListener('click', () => {
+  if (!data.classes?.length) { toast('Add classes first', 'error'); return; }
+
+  /* Re-read fresh data */
+  data = getSuiteData();
+
+  /* Date list = UNION of routine.dates + exam dates, minus holidays */
+  const holSet = new Set((data.routine?.holidays || []).map(h => h.date));
+  const dateSet = new Set([
+    ...(data.routine?.dates || []),
+    ...((data.exams || []).map(ex => ex.date))
+  ]);
+  const routineDates = Array.from(dateSet).filter(d => d && !holSet.has(d)).sort();
+
+  /* Build date picker */
+  let datePicker = '';
+  routineDates.forEach(d => {
+    const secs = sectionsOnDate(data, d);
+    if (!secs.length) return;
+    const classNames = [...new Set(secs.map(sx => classLabel(data, sx.classId)))].join(', ');
+    datePicker +=
+      '<label style="display:flex;align-items:center;gap:6px;padding:6px 11px;' +
+      'border:1px solid #d1d5db;border-radius:8px;cursor:pointer;font-size:12.5px;background:#fff">' +
+      '<input type="checkbox" class="pdDate" value="' + esc(d) + '"> ' +
+      '<b>' + esc(fmtDM(d)) + '</b>&nbsp;' + esc(weekdayOf(d)) +
+      ' <span style="color:#94a3b8;font-size:11px">(' + esc(classNames) + ')</span>' +
+      '</label>';
+  });
+  if (!datePicker) {
+    datePicker = '<p class="muted small">No exam dates found in routine. Add dates in the Routine tool first.</p>';
+  }
+
+  openModal({
+    title: 'Plan seats for a specific exam day',
+    wide: true,
+    body:
+      '<div class="notice info" style="margin-bottom:12px">' +
+      '\u2139\ufe0f Pick dates then tick which classes and sections to include.' +
+      ' T and General sections are shown separately. Manually include or exclude any section.' +
+      '</div>' +
+
+      '<div class="field" style="margin-bottom:12px">' +
+      '<label style="font-size:11.5px;font-weight:700;color:#374151;display:block;margin-bottom:6px">' +
+      'Step 1 \u2014 Select exam date(s)</label>' +
+      '<div id="pdDates" style="display:flex;flex-wrap:wrap;gap:6px">' + datePicker + '</div>' +
+      '</div>' +
+
+      '<div id="pdSecStep" style="display:none">' +
+      '<div style="display:flex;align-items:center;justify-content:space-between;' +
+      'margin-bottom:8px;flex-wrap:wrap;gap:7px">' +
+      '<label style="font-size:11.5px;font-weight:700;color:#374151">' +
+      'Step 2 \u2014 Select classes &amp; sections to seat</label>' +
+      '<div style="display:flex;gap:6px">' +
+      '<button type="button" class="btn small" id="pdSelAll">Select all</button>' +
+      '<button type="button" class="btn small" id="pdSelNone">Deselect all</button>' +
+      '</div></div>' +
+      '<div id="pdClassSel" style="max-height:350px;overflow:auto"></div>' +
+      '</div>',
+
+    footer:
+      '<button class="btn" id="pdCancel">Cancel</button>' +
+      '<button class="btn primary" id="pdGo" disabled>Generate partial plan</button>'
+  });
+
+  document.getElementById('pdCancel').addEventListener('click', closeModal);
+
+  /* updatePdSections: show each section individually */
+  const updatePdSections = () => {
+    const selDates = Array.from(document.querySelectorAll('.pdDate'))
+      .filter(cb => cb.checked).map(cb => cb.value);
+    const step2     = document.getElementById('pdSecStep');
+    const container = document.getElementById('pdClassSel');
+    const goBtn     = document.getElementById('pdGo');
+
+    if (!selDates.length) {
+      if (step2) step2.style.display = 'none';
+      if (goBtn) goBtn.disabled = true;
+      return;
+    }
+
+    /* Collect every section with an exam on any selected date */
+    const secMap = new Map(); /* classId -> { genSecs:[], techSec:null } */
+    const secDateMap = new Map(); /* secId -> dates[] */
+
+    selDates.forEach(d => {
+      sectionsOnDate(data, d).forEach(sec => {
+        if (!secMap.has(sec.classId)) secMap.set(sec.classId, { genSecs:[], techSec:null });
+        const entry = secMap.get(sec.classId);
+        if (sec.name.trim().toUpperCase() === 'T') {
+          if (!entry.techSec) entry.techSec = sec;
+        } else {
+          if (!entry.genSecs.find(s => s.id === sec.id)) entry.genSecs.push(sec);
+        }
+        if (!secDateMap.has(sec.id)) secDateMap.set(sec.id, []);
+        if (!secDateMap.get(sec.id).includes(d)) secDateMap.get(sec.id).push(d);
+      });
+    });
+
+    if (!secMap.size) {
+      if (step2) step2.style.display = 'none';
+      if (goBtn) goBtn.disabled = true;
+      container.innerHTML = '<p class="muted small" style="padding:8px 0">No sections have exams on the selected dates.</p>';
+      return;
+    }
+
+    let html = '';
+    secMap.forEach((entry, classId) => {
+      const clsName = classLabel(data, classId);
+      const cls  = data.classes.find(x => x.id === classId);
+      const color = cls?.color || '#2563eb';
+
+      /* Collect all sections for this class */
+      const allSecs = [
+        ...entry.genSecs,
+        ...(entry.techSec ? [entry.techSec] : [])
+      ];
+      const totalStudents = allSecs.reduce((n, s) => n + s.students.length, 0);
+
+      html +=
+        '<div style="border:1px solid #e2e8f0;border-radius:10px;overflow:hidden;margin-bottom:8px">' +
+
+        /* Class header */
+        '<div style="display:flex;align-items:center;justify-content:space-between;' +
+        'padding:8px 12px;background:#f8fafc;border-bottom:1px solid #e2e8f0">' +
+        '<div style="display:flex;align-items:center;gap:8px">' +
+        '<span style="width:10px;height:10px;border-radius:50%;background:' + color + ';display:inline-block"></span>' +
+        '<b style="font-size:13px">Class ' + esc(clsName) + '</b>' +
+        '<span style="color:#94a3b8;font-size:11.5px">' + totalStudents + ' students</span>' +
+        '</div>' +
+        '<div style="display:flex;gap:5px">' +
+        '<button type="button" class="btn small" data-cls-all="' + esc(classId) + '">All</button>' +
+        '<button type="button" class="btn small" data-cls-none="' + esc(classId) + '">None</button>' +
+        '</div></div>' +
+
+        /* Individual section rows */
+        '<div style="padding:6px 12px 8px;display:flex;flex-direction:column;gap:3px">';
+
+      allSecs.forEach(sec => {
+        const isTech = sec.name.trim().toUpperCase() === 'T';
+        const badge  = isTech
+          ? '<span style="background:#fdf4ff;color:#6b21a8;border:1px solid #e9d5ff;' +
+            'border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700">T</span>'
+          : '<span style="background:#eff6ff;color:#1e40af;border:1px solid #bfdbfe;' +
+            'border-radius:999px;padding:1px 7px;font-size:10px;font-weight:700">G</span>';
+        const datesForSec = secDateMap.get(sec.id) || [];
+        const subjects = [...new Set(datesForSec.map(d =>
+          (data.exams || []).find(e => e.classId === classId && e.date === d)?.subject || ''
+        ).filter(Boolean))].join(', ');
+
+        html +=
+          '<label style="display:flex;align-items:center;gap:9px;cursor:pointer;' +
+          'padding:5px 4px;border-radius:7px">' +
+          '<input type="checkbox" class="pdSec" ' +
+          'data-class="' + esc(classId) + '" ' +
+          'data-secid="' + esc(sec.id) + '" ' +
+          'data-type="' + (isTech ? 'T' : 'G') + '" ' +
+          'checked style="width:15px;height:15px;cursor:pointer;accent-color:' + color + ';flex:0 0 15px">' +
+          '<div style="flex:1;min-width:0;display:flex;align-items:center;gap:7px;flex-wrap:wrap">' +
+          '<span style="font-weight:750;font-size:12.5px">' + esc(clsName) + '-' + esc(sec.name) + '</span>' +
+          badge +
+          '<span style="color:#94a3b8;font-size:11.5px">' + sec.students.length + ' students</span>' +
+          (subjects ? '<span style="color:#64748b;font-size:11px">\u00b7 ' + esc(subjects) + '</span>' : '') +
+          '</div></label>';
+      });
+
+      html += '</div></div>';
+    });
+
+    container.innerHTML = html;
+    if (step2) step2.style.display = 'block';
+    if (goBtn) goBtn.disabled = false;
+
+    /* Per-class All/None buttons */
+    container.querySelectorAll('[data-cls-all]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        container.querySelectorAll('.pdSec[data-class="' + btn.dataset.clsAll + '"]')
+          .forEach(cb => { cb.checked = true; });
+      });
+    });
+    container.querySelectorAll('[data-cls-none]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        container.querySelectorAll('.pdSec[data-class="' + btn.dataset.clsNone + '"]')
+          .forEach(cb => { cb.checked = false; });
+      });
+    });
+  };
+
+  /* Wire events after modal renders */
+  setTimeout(() => {
+    const pdDatesEl = document.getElementById('pdDates');
+    if (pdDatesEl) {
+      pdDatesEl.addEventListener('change', updatePdSections);
+      if (routineDates.length === 1) {
+        const cb = pdDatesEl.querySelector('.pdDate');
+        if (cb) { cb.checked = true; }
+      }
+      updatePdSections();
+    }
+    document.getElementById('pdSelAll')?.addEventListener('click', () => {
+      document.querySelectorAll('.pdSec').forEach(cb => { cb.checked = true; });
+    });
+    document.getElementById('pdSelNone')?.addEventListener('click', () => {
+      document.querySelectorAll('.pdSec').forEach(cb => { cb.checked = false; });
+    });
+  }, 60);
+
+  /* Generate */
+  document.getElementById('pdGo').addEventListener('click', () => {
+    const selDates = Array.from(document.querySelectorAll('.pdDate'))
+      .filter(cb => cb.checked).map(cb => cb.value);
+    if (!selDates.length) { toast('Select at least one exam date', 'error'); return; }
+
+    /* Build classFilter (Set<classId>) and sectionFilter (Map<classId, {secIds,types}>) */
+    const classFilter    = new Set();
+    const sectionFilter  = new Map();
+
+    Array.from(document.querySelectorAll('.pdSec:checked')).forEach(cb => {
+      const cid   = cb.dataset.class;
+      const secId = cb.dataset.secid;
+      const type  = cb.dataset.type;
+      classFilter.add(cid);
+      if (!sectionFilter.has(cid)) sectionFilter.set(cid, { secIds: new Set(), types: new Set() });
+      sectionFilter.get(cid).secIds.add(secId);
+      sectionFilter.get(cid).types.add(type);
+    });
+
+    if (!classFilter.size) { toast('Select at least one section', 'error'); return; }
+    closeModal();
+    generatePartialDayPlan(selDates, classFilter, sectionFilter);
+  });
+})
+
+/* ---- modal ---- */
+let activeModal = null;
+function openModal({ title, wide, sub, body, footer }) {
+  closeModal();
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ${wide ? 'wide' : ''}"><div class="modal-head"><div><h2>${esc(title)}</h2>${sub ? `<p>${esc(sub)}</p>` : ''}</div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer ? `<div class="modal-foot">${footer}</div>` : ''}</div></div>`;
+  activeModal = root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mBg').addEventListener('mousedown', e => { if (e.target.id === 'mBg') closeModal(); });
+  document.addEventListener('keydown', mEsc);
+}
+function mEsc(e) { if (e.key === 'Escape') closeModal(); }
+function closeModal() { if (!activeModal) return; activeModal = null; document.getElementById('modalRoot').innerHTML = ''; document.removeEventListener('keydown', mEsc); }
+
+
+/* ============================================================
+   PERSISTENT LISTENERS — attached ONCE at top level.
+   All dynamic content (buttons, seats, tabs) is handled via
+   event delegation on stable ancestor elements.
+   ============================================================ */
+
+/* Auto-fill button — lives in #warnings or #planBoard, delegate from <main> */
+document.querySelector('main').addEventListener('click', e => {
+  const btn = e.target.closest('#btnAutoFillNow');
+  if (btn) { e.preventDefault(); e.stopPropagation(); autoFillUnassigned(); }
+});
+
+/* Seat clicks (swap mode) — delegate from #planBoard */
+document.getElementById('planBoard').addEventListener('click', e => {
+  if (e.target.id === 'btnUndo') { undoSwap(); return; }
+  const seat = e.target.closest('[data-seat]');
+  if (seat && e.button === 0) onSeatClick(seat.dataset.seat);
+});
+
+/* Seat right-click context menu — delegate from #planBoard */
+document.getElementById('planBoard').addEventListener('contextmenu', e => {
+  const seat = e.target.closest('[data-seat]');
+  if (seat) { e.preventDefault(); showCtxMenu(e, seat.dataset.seat); }
+});
+
+/* Room tabs — delegate from #planBoard (tabs are re-rendered) */
+document.getElementById('planBoard').addEventListener('click', e => {
+  const tab = e.target.closest('[data-rt]');
+  if (tab) { activeRoomId = tab.dataset.rt; selectedSeat = null; render(); }
+});
+
+init();
+</script>
+</body>
+</html>

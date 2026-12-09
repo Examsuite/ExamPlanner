@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ExamSuite — Admin Dashboard</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:linear-gradient(135deg,#0f1724 0%,#1a2744 50%,#0d2137 100%);min-height:100vh;color:#e2e8f0;font-size:14px;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+h1{font-size:28px;font-weight:900;letter-spacing:-.03em}
+h2{font-size:16px;font-weight:750}
+h3{font-size:14px;font-weight:700}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;background:rgba(255,255,255,.05);backdrop-filter:blur(12px);border-bottom:1px solid rgba(255,255,255,.1);position:sticky;top:0;z-index:10}
+.brand{display:flex;align-items:center;gap:12px}
+.brand-mark{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,#3b82f6,#1d4ed8);display:grid;place-items:center;font-size:20px;box-shadow:0 8px 20px -8px rgba(59,130,246,.6)}
+.brand-name{font-size:20px;font-weight:900;letter-spacing:-.03em}
+.brand-sub{font-size:11px;color:#94a3b8;letter-spacing:.05em;text-transform:uppercase}
+.top-actions{display:flex;gap:8px;align-items:center}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:36px;padding:0 14px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);color:#e2e8f0;font-size:12.5px;font-weight:650;cursor:pointer;transition:background .15s,border-color .15s;white-space:nowrap;font-family:inherit}
+.btn:hover{background:rgba(255,255,255,.15);border-color:rgba(255,255,255,.3)}
+.btn.primary{background:linear-gradient(135deg,#3b82f6,#1d4ed8);border-color:#3b82f6;color:#fff;box-shadow:0 4px 12px -4px rgba(59,130,246,.5)}
+.btn.primary:hover{background:linear-gradient(135deg,#2563eb,#1e3a8a);border-color:#2563eb}
+.btn.danger{background:rgba(239,68,68,.15);border-color:rgba(239,68,68,.4);color:#fca5a5}
+.btn.danger:hover{background:rgba(239,68,68,.25)}
+main{max-width:1300px;margin:0 auto;padding:32px 28px 60px}
+.hero{text-align:center;padding:40px 0 32px}
+.hero h1{font-size:36px;background:linear-gradient(135deg,#60a5fa,#a78bfa,#f472b6);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:10px}
+.hero p{color:#94a3b8;font-size:15px;max-width:600px;margin:0 auto}
+.school-banner{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:16px 24px;display:flex;align-items:center;gap:16px;margin-bottom:28px}
+.school-logo-wrap{width:52px;height:52px;border-radius:12px;background:rgba(255,255,255,.1);display:grid;place-items:center;overflow:hidden;flex:0 0 52px}
+.school-logo-wrap img{max-width:52px;max-height:52px;object-fit:contain}
+.school-info h2{font-size:17px;color:#f1f5f9}
+.school-info p{font-size:12px;color:#94a3b8;margin-top:3px}
+.tools-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;margin-bottom:28px}
+.tool-card{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:18px;padding:22px;cursor:pointer;transition:transform .15s,background .15s,box-shadow .15s;position:relative;overflow:hidden;text-decoration:none;display:block}
+.tool-card:hover{transform:translateY(-3px);background:rgba(255,255,255,.1);box-shadow:0 16px 40px -16px rgba(0,0,0,.5)}
+.tool-card:before{content:'';position:absolute;inset:0;border-radius:inherit;background:linear-gradient(135deg,var(--tc1,.3),var(--tc2,transparent));opacity:.15;pointer-events:none}
+.tool-icon{width:46px;height:46px;border-radius:13px;display:grid;place-items:center;font-size:22px;margin-bottom:14px;background:linear-gradient(135deg,var(--tc1,#3b82f6),var(--tc2,#1d4ed8));box-shadow:0 6px 16px -8px var(--tc1,#3b82f6)}
+.tool-name{font-size:15px;font-weight:800;color:#f1f5f9;margin-bottom:5px}
+.tool-desc{font-size:12px;color:#94a3b8;line-height:1.5}
+.tool-badge{position:absolute;top:14px;right:14px;background:rgba(255,255,255,.12);border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;color:#94a3b8;letter-spacing:.04em}
+.section-head{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#64748b;font-weight:800;margin:28px 0 12px}
+.admin-panel{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:16px;overflow:hidden}
+.admin-panel-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid rgba(255,255,255,.08)}
+.admin-panel-head h2{color:#f1f5f9}
+.admin-table{width:100%;border-collapse:collapse}
+.admin-table th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#64748b;padding:9px 16px;border-bottom:1px solid rgba(255,255,255,.07);background:rgba(255,255,255,.02)}
+.admin-table td{padding:9px 16px;border-bottom:1px solid rgba(255,255,255,.05);font-size:12.5px;color:#cbd5e1;vertical-align:middle}
+.admin-table tr:last-child td{border-bottom:0}
+.admin-table tr:hover td{background:rgba(255,255,255,.03)}
+.role-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.04em}
+.role-chip.admin{background:rgba(245,158,11,.2);color:#fcd34d;border:1px solid rgba(245,158,11,.3)}
+.role-chip.invig{background:rgba(16,185,129,.2);color:#6ee7b7;border:1px solid rgba(16,185,129,.3)}
+.role-chip.exam{background:rgba(99,102,241,.2);color:#a5b4fc;border:1px solid rgba(99,102,241,.3)}
+.role-chip.view{background:rgba(148,163,184,.2);color:#cbd5e1;border:1px solid rgba(148,163,184,.3)}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(4px);z-index:100;display:grid;place-items:center;padding:16px;animation:fi .15s ease}
+@keyframes fi{from{opacity:0}to{opacity:1}}
+.modal{background:#1e2d4a;border:1px solid rgba(255,255,255,.12);border-radius:20px;width:min(500px,100%);max-height:92vh;overflow:auto;box-shadow:0 30px 70px -20px rgba(0,0,0,.8);animation:pop .18s ease}
+@keyframes pop{from{opacity:0;transform:scale(.97) translateY(8px)}to{opacity:1;transform:none}}
+.modal-head{padding:22px 24px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.modal-head h2{font-size:18px;color:#f1f5f9}
+.modal-head p{font-size:12px;color:#94a3b8;margin-top:4px}
+.modal-close{width:30px;height:30px;border-radius:8px;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#94a3b8;font-size:18px;cursor:pointer;display:grid;place-items:center}
+.modal-close:hover{background:rgba(255,255,255,.12);color:#f1f5f9}
+.modal-body{padding:18px 24px}
+.modal-foot{padding:0 24px 22px;display:flex;justify-content:flex-end;gap:8px}
+.field{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.field label{font-size:11.5px;font-weight:700;color:#94a3b8}
+.field input,.field select{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:9px 11px;font-size:13px;color:#f1f5f9;font-family:inherit;width:100%}
+.field input:focus,.field select:focus{outline:3px solid rgba(59,130,246,.35);border-color:#3b82f6}
+.field select option{background:#1e2d4a;color:#f1f5f9}
+.stat-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:28px}
+.stat-card{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:14px;padding:14px 18px}
+.stat-card .k{font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#64748b;font-weight:800}
+.stat-card .v{font-size:26px;font-weight:900;color:#f1f5f9;letter-spacing:-.03em;margin-top:2px}
+.stat-card .s{font-size:11px;color:#64748b;margin-top:2px}
+.login-wrap{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(135deg,#0f1724,#1a2744,#0d2137);z-index:200}
+.login-card{width:min(380px,92vw);background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);border-top:4px solid #3b82f6;border-radius:18px;padding:28px;box-shadow:0 20px 60px -20px rgba(0,0,0,.7)}
+.login-card h1{font-size:26px;background:linear-gradient(135deg,#60a5fa,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent;margin-bottom:4px}
+.login-card p{color:#64748b;font-size:13px;margin-bottom:20px}
+.login-card label{display:block;font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:5px}
+.login-card input{width:100%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:11px 13px;font-size:14px;color:#f1f5f9;font-family:inherit;margin-bottom:12px}
+.login-card input:focus{outline:3px solid rgba(59,130,246,.35);border-color:#3b82f6}
+.login-err{min-height:18px;color:#fca5a5;font-size:12px;font-weight:600;margin-bottom:8px}
+.notice{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;border-radius:11px;border:1px solid rgba(245,158,11,.3);background:rgba(245,158,11,.1);color:#fcd34d;font-size:12px;line-height:1.5;margin-bottom:14px}
+input[type=file]{color:#94a3b8;font-size:12px}
+@media(max-width:700px){
+  .tools-grid{grid-template-columns:1fr}
+  .stat-row{grid-template-columns:1fr 1fr}
+  main{padding:20px 16px 50px}
+  .topbar{padding:12px 16px}
+}
+</style>
+</head>
+<body>
+
+<!-- Login Gate -->
+<div class="login-wrap" id="loginWrap">
+  <form class="login-card" id="loginForm">
+    <h1>ExamSuite</h1>
+    <p>Admin Dashboard — sign in to continue</p>
+    <label for="lgUser">Username</label>
+    <input type="text" id="lgUser" autocomplete="username" required>
+    <label for="lgPass">Password</label>
+    <input type="password" id="lgPass" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit" style="width:100%;justify-content:center;height:42px;font-size:14px">Log in</button>
+    <p style="text-align:center;margin-top:12px;color:#475569;font-size:11px">© Devkota Sir · ExamSuite</p>
+  </form>
+</div>
+
+<!-- App Shell -->
+<div id="appShell" hidden>
+  <div class="topbar">
+    <div class="brand">
+      <div class="brand-mark">🏫</div>
+      <div>
+        <div class="brand-name">ExamSuite</div>
+        <div class="brand-sub">Admin Dashboard</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <button class="btn" id="btnExportData">💾 Save project</button>
+      <button class="btn" id="btnExportParts">📦 Save parts</button>
+      <button class="btn" id="btnImportData">📂 Load / New exam</button>
+      <button class="btn" id="btnSchoolSettings">School settings</button>
+      <button onclick="toggleTheme()" id="themeBtn" title="Toggle dark/light" style="width:34px;height:34px;border-radius:9px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.08);cursor:pointer;font-size:16px;display:grid;place-items:center;color:#e2e8f0">☾</button>
+        <button class="btn danger" id="btnLogout">Log out</button>
+    </div>
+  </div>
+  <main>
+    <div class="hero">
+      <h1>Exam Management Suite</h1>
+      <p>All exam tools in one place. Each tool below opens independently and shares the same data store.</p>
+    </div>
+
+    <div class="school-banner" id="schoolBanner">
+      <div class="school-logo-wrap" id="bannerLogoWrap"><span style="font-size:22px">🏫</span></div>
+      <div class="school-info">
+        <h2 id="bannerName">School Name</h2>
+        <p id="bannerMeta">Address · Exam title</p>
+      </div>
+    </div>
+
+    <div class="stat-row" id="statRow"></div>
+
+    <div class="section-head">Exam Tools</div>
+    <div class="tools-grid" id="toolsGrid"></div>
+
+    <div class="section-head">Admin</div>
+    <div class="admin-panel">
+      <div class="admin-panel-head">
+        <h2>User accounts</h2>
+        <div style="display:flex;gap:8px">
+          <button class="btn" id="btnAddUser">+ Add user</button>
+        </div>
+      </div>
+      <table class="admin-table">
+        <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Allowed tools</th><th></th></tr></thead>
+        <tbody id="usersBody"></tbody>
+      </table>
+    </div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+
+<script src="shared.js"></script>
+<script>
+'use strict';
+
+/* ============================================================
+   ADMIN DASHBOARD
+   ============================================================ */
+
+const TOOLS = [
+  { id:'routine',   name:'Exam Routine Generator',   icon:'📅', desc:'Build class-wise exam routine with T/G columns, auto-generate by rules, drag-to-reorder rows, and print 4-per-A4 slips.',  color:['#3b82f6','#1d4ed8'], file:'routine.html',  roles:['admin','routine'] },
+  { id:'rooms',     name:'Rooms & Building Blocks',   icon:'🏢', desc:'Define exam rooms, columns and desk capacities. Assign rooms to building blocks for block-wise printing.',               color:['#8b5cf6','#6d28d9'], file:'rooms.html',    roles:['admin','rooms'] },
+  { id:'students',  name:'Students & Sections',       icon:'🎓', desc:'Manage classes, sections and roll numbers. Bulk import, exclude students from planning, mark absent per exam day.',       color:['#10b981','#059669'], file:'students.html', roles:['admin','students'] },
+  { id:'seating',   name:'Seating Plan',              icon:'💺', desc:'Auto-generate mixed-class seat plan, manual swaps, partial-day planning, print with absent seats blank.',                color:['#f59e0b','#d97706'], file:'seating.html',  roles:['admin','seating'] },
+  { id:'invig',     name:'Invigilator Duty Planner',  icon:'👨‍🏫', desc:'Add teachers, auto-assign room duties rotating fairly, adjust per day, print duty sheets and overall chart.',           color:['#ec4899','#be185d'], file:'invig.html',    roles:['admin','invig'] },
+  { id:'attendance',name:'Attendance & Copy Tally',   icon:'✅', desc:'Room attendance sheets per block, mark absents, record present counts, tally answer copies per section.',                 color:['#06b6d4','#0284c7'], file:'attendance.html',roles:['admin','attendance'] },
+  { id:'questions', name:'Question Paper Tracker',    icon:'📋', desc:'Upload/track question papers per class, section, and date. Separate G and T submissions. Print status and reminders.',  color:['#f97316','#c2410c'], file:'questions.html', roles:['admin','questions'] },
+  { id:'copies',    name:'Copy Distribution Forms',   icon:'📝', desc:'Fill copy distribution records, print signed distribution forms for each exam date, section-wise tally.',                color:['#64748b','#475569'], file:'copies.html',   roles:['admin','copies'] },
+];
+
+const ROLE_LABELS = { admin:'Admin', routine:'Routine', rooms:'Rooms', students:'Students', seating:'Seating', invig:'Invigilator', attendance:'Attendance', questions:'Questions', copies:'Copies', view:'View only' };
+const ALL_ROLES = Object.keys(ROLE_LABELS);
+
+let data, session;
+
+function init(){
+  if(typeof initTheme==='function')initTheme();
+  data = getSuiteData();
+  session = getSession();
+  if(!session){
+    // Check if no admin user exists yet — bootstrap
+    /* Always sync admin credentials */
+  bootstrapFirstAdmin();
+    return;
+  }
+  if(session.role !== 'admin'){ window.location.href = TOOLS.find(t=>session.role===t.id)?.file || 'index.html'; return; }
+  showApp();
+}
+
+function bootstrapFirstAdmin() {
+  const correctUser = {
+    id: uid('u'),
+    name: 'Devkota Sir',
+    username: 'Devkota_919',
+    role: 'admin',
+    roles: ['admin'],
+    passwordHash: '659f4e06b21d5bd3c17e6562157784696eb9bb2224bfce3451883fbc990270be'
+  };
+  /* Replace any existing default admin or seed fresh */
+  const idx = data.users.findIndex(u =>
+    u.username.toLowerCase() === 'admin' ||
+    u.username.toLowerCase() === 'devkota_919'
+  );
+  if (idx >= 0) {
+    data.users[idx] = { ...data.users[idx], ...correctUser, id: data.users[idx].id };
+  } else {
+    data.users = [correctUser];
+  }
+  saveSuiteData(data);
+}
+
+function showNotice(msg){
+  const n = document.createElement('div');
+  n.className = 'notice';
+  n.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:300;max-width:92vw;min-width:320px';
+  n.innerHTML = `⚠️ <span>${msg}</span>`;
+  document.body.appendChild(n);
+  setTimeout(()=>n.remove(), 7000);
+}
+
+/* Auth */
+document.getElementById('loginForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const u = document.getElementById('lgUser').value.trim().toLowerCase();
+  const p = document.getElementById('lgPass').value;
+  const err = document.getElementById('lgErr');
+  const user = data.users.find(x=>x.username.toLowerCase()===u);
+  if(user && hashPassword(u,p)===user.passwordHash){
+    err.textContent='';
+    setSession({...user, roles: user.roles||[user.role]});
+    document.getElementById('lgPass').value='';
+    if(user.role!=='admin'){ window.location.href = TOOLS.find(t=>t.id===user.role)?.file||'index.html'; return; }
+    showApp();
+  } else {
+    err.textContent='Wrong username or password.';
+    document.getElementById('lgPass').value='';
+  }
+});
+
+function showApp(){
+  document.getElementById('loginWrap').style.display='none';
+  document.getElementById('appShell').hidden=false;
+  session = getSession();
+  renderBanner();
+  renderStats();
+  renderTools();
+  renderUsers();
+}
+
+document.getElementById('btnLogout').addEventListener('click',()=>{
+  clearSession();
+  document.getElementById('loginWrap').style.display='';
+  document.getElementById('appShell').hidden=true;
+  document.getElementById('lgUser').value='';
+  document.getElementById('lgPass').value='';
+  document.getElementById('lgErr').textContent='';
+});
+
+function renderBanner(){
+  document.getElementById('bannerName').textContent = data.school.name||'School Name';
+  document.getElementById('bannerMeta').textContent = [data.school.address, data.school.examTitle].filter(Boolean).join(' · ');
+  const lw = document.getElementById('bannerLogoWrap');
+  if(data.school.logo){
+    lw.innerHTML=`<img src="${data.school.logo}" style="max-width:50px;max-height:50px;object-fit:contain">`;
+  } else {
+    lw.innerHTML=`<span style="font-size:22px">🏫</span>`;
+  }
+}
+
+function renderStats(){
+  const totalStudents = data.sections.reduce((n,s)=>n+s.students.length,0);
+  const totalRooms = data.rooms.filter(r=>r.enabled!==false).length;
+  const totalDates = allExamDates(data).length;
+  const totalTeachers = data.teachers.length;
+  document.getElementById('statRow').innerHTML=[
+    ['Classes',data.classes.length,'Defined in roster'],
+    ['Students',totalStudents,'In all sections'],
+    ['Exam dates',totalDates,'In routine'],
+    ['Teachers',totalTeachers,'For invigilation'],
+  ].map(([k,v,s])=>`<div class="stat-card"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+}
+
+function renderTools(){
+  document.getElementById('toolsGrid').innerHTML = TOOLS.map(t=>`
+    <a class="tool-card" href="${t.file}" style="--tc1:${t.color[0]};--tc2:${t.color[1]}">
+      <div class="tool-icon">${t.icon}</div>
+      <div class="tool-name">${t.name}</div>
+      <div class="tool-desc">${t.desc}</div>
+      <span class="tool-badge">→ Open</span>
+    </a>`).join('');
+}
+
+function renderUsers(){
+  const tbody = document.getElementById('usersBody');
+  if(!data.users.length){
+    tbody.innerHTML=`<tr><td colspan="5" style="padding:20px;text-align:center;color:#64748b">No users yet.</td></tr>`;
+    return;
+  }
+  const toolMap = {};
+  TOOLS.forEach(t=>{ toolMap[t.id]=t.name; });
+  tbody.innerHTML = data.users.map(u=>`
+    <tr>
+      <td style="font-weight:700;color:#f1f5f9">${esc(u.name)}</td>
+      <td><code style="background:rgba(255,255,255,.07);padding:1px 6px;border-radius:5px;font-size:11px">${esc(u.username)}</code></td>
+      <td>${(u.roles||[u.role]).map(r=>`<span class="role-chip ${r==='admin'?'admin':r==='view'?'view':'invig'}" style="margin:1px">${ROLE_LABELS[r]||r}</span>`).join(' ')}</td>
+      <td style="font-size:11.5px;color:#94a3b8">${(u.roles||[u.role]).includes('admin')?'All tools':(u.roles||[u.role]).map(r=>toolMap[r]||r).join(', ')}</td>
+      <td style="display:flex;gap:6px">
+        <button class="btn" style="height:28px;padding:0 10px;font-size:11px" data-edit="${esc(u.id)}">Edit</button>
+        <button class="btn danger" style="height:28px;padding:0 10px;font-size:11px" data-del="${esc(u.id)}">Delete</button>
+      </td>
+    </tr>`).join('');
+
+  tbody.querySelectorAll('[data-edit]').forEach(btn=>editUserModal(btn.dataset.edit));
+  tbody.querySelectorAll('[data-del]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const u=data.users.find(x=>x.id===btn.dataset.del);
+      if(u?.role==='admin'&&data.users.filter(x=>x.role==='admin').length<=1){toast('Cannot delete the last admin','error');return;}
+      if(confirm(`Delete user ${u?.name}?`)){data.users=data.users.filter(x=>x.id!==btn.dataset.del);saveSuiteData(data);renderUsers();}
+    });
+  });
+}
+
+function editUserModal(userId){
+  const btn=document.querySelector(`[data-edit="${userId}"]`);
+  if(!btn)return;
+  btn.addEventListener('click',()=>{
+    const user = data.users.find(u=>u.id===userId);
+    if(!user)return;
+    openModal({
+      title:'Edit user',
+      body:`<div class="field"><label>Full name</label><input id="euName" value="${esc(user.name)}"></div>
+        <div class="field"><label>Username</label><input id="euUser" value="${esc(user.username)}"></div>
+        <div class="field"><label>New password (leave blank to keep)</label><input type="password" id="euPass" placeholder="New password"></div>
+        <div class="field"><label>Roles / allowed tools</label>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px" id="euRoles">
+            ${ALL_ROLES.map(r=>`<label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer">
+              <input type="checkbox" class="euRoleChk" value="${r}" ${(user.roles||[user.role]).includes(r)?'checked':''}> ${ROLE_LABELS[r]||r}
+            </label>`).join('')}
+          </div>
+        </div>`,
+      footer:`<button class="btn" data-close>Cancel</button><button class="btn primary" id="euSave">Save</button>`,
+      onMount(modal){
+        document.getElementById('euSave').addEventListener('click',()=>{
+          const name=document.getElementById('euName').value.trim();
+          const uname=document.getElementById('euUser').value.trim().toLowerCase();
+          const pass=document.getElementById('euPass').value;
+          const roles=Array.from(document.querySelectorAll('.euRoleChk:checked')).map(c=>c.value);
+          const role=roles.includes('admin')?'admin':(roles[0]||'view');
+          if(!name||!uname){toast('Name and username required','error');return;}
+          if(!roles.length){toast('Select at least one role','error');return;}
+          if(data.users.some(x=>x.id!==userId&&x.username.toLowerCase()===uname)){toast('Username already taken','error');return;}
+          user.name=name;user.username=uname;user.role=role;user.roles=roles;
+          if(pass)user.passwordHash=hashPassword(uname,pass);
+          saveSuiteData(data);closeModal();renderUsers();toast('User updated');
+        });
+      }
+    });
+  });
+}
+
+document.getElementById('btnAddUser').addEventListener('click',()=>{
+  openModal({
+    title:'Add user',
+    sub:'Create a login for a staff member. Each role opens only the assigned tool.',
+    body:`<div class="field"><label>Full name</label><input id="auName" placeholder="e.g. Ram Bahadur"></div>
+      <div class="field"><label>Username</label><input id="auUser" placeholder="e.g. ram.bahadur"></div>
+      <div class="field"><label>Password</label><input type="password" id="auPass" placeholder="Set a password"></div>
+      <div class="field"><label>Roles / allowed tools (check all that apply)</label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-top:4px" id="auRoles">
+          ${ALL_ROLES.map(r=>`<label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer">
+            <input type="checkbox" class="auRoleChk" value="${r}" ${r==='view'?'':''}> ${ROLE_LABELS[r]||r}
+          </label>`).join('')}
+        </div>
+        <span style="font-size:10.5px;color:#94a3b8;margin-top:4px;display:block">Select <b>admin</b> for full access.</span>
+      </div>`,
+    footer:`<button class="btn" data-close>Cancel</button><button class="btn primary" id="auSave">Add user</button>`,
+    onMount(modal){
+      document.getElementById('auSave').addEventListener('click',()=>{
+        const name=document.getElementById('auName').value.trim();
+        const uname=document.getElementById('auUser').value.trim().toLowerCase();
+        const pass=document.getElementById('auPass').value;
+        const roles=Array.from(document.querySelectorAll('.auRoleChk:checked')).map(c=>c.value);
+        const role=roles.includes('admin')?'admin':(roles[0]||'view');
+        if(!name||!uname||!pass){toast('All fields required','error');return;}
+        if(!roles.length){toast('Select at least one role','error');return;}
+        if(data.users.some(x=>x.username.toLowerCase()===uname)){toast('Username already taken','error');return;}
+        data.users.push({id:uid('u'),name,username:uname,role,roles,passwordHash:hashPassword(uname,pass)});
+        saveSuiteData(data);closeModal();renderUsers();toast('User added');
+      });
+    }
+  });
+});
+
+/* School settings */
+document.getElementById('btnSchoolSettings').addEventListener('click',()=>{
+  openModal({
+    title:'School settings',
+    sub:'These details appear on every printed sheet.',
+    body:`<div class="field"><label>School name</label><input id="ssName" value="${esc(data.school.name||'')}"></div>
+      <div class="field"><label>Address</label><input id="ssAddr" value="${esc(data.school.address||'')}"></div>
+      <div class="field"><label>Current exam title</label><input id="ssExam" value="${esc(data.school.examTitle||'')}"></div>
+      <div class="field"><label>Calendar system</label>
+        <select id="ssCal">
+          <option value="bs" ${(data.settings?.calendar||'bs')==='bs'?'selected':''}>BS (Bikram Sambat)</option>
+          <option value="ad" ${(data.settings?.calendar||'bs')==='ad'?'selected':''}>AD (Gregorian)</option>
+        </select>
+      </div>
+      <div class="field"><label>School logo (PNG)</label>
+        <input type="file" id="ssLogo" accept="image/*">
+        ${data.school.logo?`<img src="${data.school.logo}" style="max-height:48px;margin-top:6px;border-radius:6px;border:1px solid rgba(255,255,255,.12)">`:``}
+      </div>`,
+    footer:`<button class="btn" data-close>Cancel</button><button class="btn primary" id="ssSave">Save</button>`,
+    onMount(modal){
+      document.getElementById('ssSave').addEventListener('click',()=>{
+        data.school.name  = document.getElementById('ssName').value.trim();
+        data.school.address=document.getElementById('ssAddr').value.trim();
+        data.school.examTitle=document.getElementById('ssExam').value.trim();
+        if(!data.settings)data.settings={};
+        data.settings.calendar=document.getElementById('ssCal').value;
+        const logoFile=document.getElementById('ssLogo').files?.[0];
+        if(logoFile){
+          const r=new FileReader();
+          r.onload=()=>{
+            const img=new Image();img.onload=()=>{
+              const sc=Math.min(1,400/Math.max(img.width,img.height));
+              const cv=document.createElement('canvas');cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);
+              const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);
+              data.school.logo=cv.toDataURL('image/png');saveSuiteData(data);closeModal();renderBanner();toast('Settings saved');
+            };img.src=String(r.result);
+          };r.readAsDataURL(logoFile);
+        } else {
+          saveSuiteData(data);closeModal();renderBanner();toast('Settings saved');
+        }
+      });
+    }
+  });
+});
+
+/* Export / Import */
+/* ---- Project Save ---- */
+document.getElementById('btnExportData').addEventListener('click',()=>saveFullProject(data));
+
+document.getElementById('btnExportParts').addEventListener('click',()=>{
+  openModal({
+    title:'Save project parts',
+    sub:'Each category saves as a separate JSON file inside a folder (or ZIP). Reuse students, rooms and teachers for future exams.',
+    body:`<div class="notice" style="margin-bottom:12px">📦 Saves one JSON per category into a folder named after the exam. Use <b>Load / New exam</b> to bring them back.</div>
+      <div style="font-size:13px;color:#94a3b8;margin-bottom:12px">Exam: <b style="color:#f1f5f9">${esc(data.school.examTitle||data.routine?.title||'Exam')}</b></div>
+      <ul style="list-style:none;padding:0;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:#cbd5e1">
+        ${Object.entries(PART_LABELS).filter(([k])=>k!=='full').map(([k,v])=>`<li>📄 <b>${k}.json</b> — ${v}</li>`).join('')}
+      </ul>`,
+    footer:`<button class="btn" data-close>Cancel</button><button class="btn primary" id="spGo">Save parts</button>`
+  });
+  document.getElementById('spGo').addEventListener('click',()=>{ closeModal(); saveProjectFolder(data); });
+});
+
+/* ---- Load / New exam ---- */
+document.getElementById('btnImportData').addEventListener('click',()=>{
+  const found={};
+  openModal({
+    title:'Load project or start a new exam',
+    sub:'Load a full backup, cherry-pick parts from a previous exam, or start fresh.',
+    body:`
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px">
+        <button class="btn primary" id="lpNewExam" style="height:44px;font-size:13px">🆕 New exam wizard</button>
+        <button class="btn" id="lpFullBackup" style="height:44px;font-size:13px">📂 Load full backup (.json)</button>
+      </div>
+      <div style="border-top:1px solid rgba(255,255,255,.1);padding-top:14px">
+        <div style="font-size:12px;color:#94a3b8;margin-bottom:10px">Or load individual part files to merge into the current exam:</div>
+        <div class="btn-group" style="margin-bottom:10px">
+          <label class="btn" style="margin:0">Choose JSON file(s)<input type="file" id="lpFiles" accept=".json,application/json" multiple style="display:none"></label>
+          <label class="btn" style="margin:0">Open exam folder<input type="file" id="lpFolder" webkitdirectory multiple style="display:none"></label>
+        </div>
+        <div id="lpList" style="font-size:12px;color:#94a3b8;margin-bottom:12px">No files chosen yet.</div>
+        <div style="display:flex;flex-direction:column;gap:14px">
+          <div>
+            <div style="font-size:11.5px;font-weight:700;color:#94a3b8;margin-bottom:6px;text-transform:uppercase;letter-spacing:.05em">New exam title (optional)</div>
+            <input type="text" id="lpTitle" placeholder="e.g. First Terminal Examination 2084" style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);border-radius:9px;padding:9px 11px;font-size:13px;color:#f1f5f9;width:100%;font-family:inherit">
+          </div>
+          <div id="lpShiftWrap">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:#cbd5e1;margin-bottom:8px">
+              <input type="checkbox" id="lpShift"> Shift routine dates to start on a new date
+            </label>
+            <input type="text" id="lpNewDate" placeholder="New first exam date (YYYY-MM-DD)" disabled
+              style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:9px;padding:8px 11px;font-size:12.5px;color:#94a3b8;width:100%;font-family:inherit">
+          </div>
+        </div>
+      </div>`,
+    footer:`<button class="btn" data-close>Cancel</button><button class="btn primary" id="lpLoad" disabled>Load selected</button>`
+  });
+
+  /* New exam wizard */
+  document.getElementById('lpNewExam').addEventListener('click',()=>{ closeModal(); newExamWizard(); });
+
+  /* Full backup */
+  document.getElementById('lpFullBackup').addEventListener('click',()=>{
+    closeModal();
+    const inp=document.createElement('input'); inp.type='file'; inp.accept='.json,application/json';
+    inp.addEventListener('change',()=>{
+      const f=inp.files?.[0]; if(!f) return;
+      const r=new FileReader(); r.onload=()=>{
+        try{
+          const parsed=JSON.parse(String(r.result||'{}'));
+          const candidate=parsed.data||parsed;
+          if(!Array.isArray(candidate.classes)) throw new Error('Invalid');
+          if(!confirm('Replace ALL current data with this backup? Users list will be kept.')) return;
+          const newData={...emptyData(),...candidate};
+          newData.users=data.users; /* keep user accounts */
+          saveSuiteData(newData); data=getSuiteData();
+          renderBanner(); renderStats(); renderTools(); renderUsers();
+          toast('Project loaded: '+( parsed.examTitle||parsed.data?.school?.examTitle||'Exam'));
+        } catch(e){ toast('Invalid or unrecognised file','error'); }
+      }; r.readAsText(f);
+    });
+    document.body.appendChild(inp); inp.click(); inp.remove();
+  });
+
+  /* Shift toggle */
+  document.getElementById('lpShift').addEventListener('change', e=>{
+    document.getElementById('lpNewDate').disabled = !e.target.checked;
+    document.getElementById('lpNewDate').style.color = e.target.checked ? '#f1f5f9' : '#94a3b8';
+  });
+
+  /* Read multiple files */
+  const readAll = files => {
+    let pending = 0;
+    Array.from(files).filter(f=>/\.json$/i.test(f.name)).forEach(f=>{
+      pending++;
+      const r=new FileReader(); r.onload=()=>{
+        const obj=parseProjectFile(String(r.result||''));
+        if(obj && obj.kind && PART_LABELS[obj.kind] && !/manifest/i.test(f.name)) found[obj.kind]=obj;
+        if(!--pending) paintPartList();
+      }; r.readAsText(f);
+    });
+    if(!pending) paintPartList();
+  };
+  document.getElementById('lpFiles').addEventListener('change', e=>readAll(e.target.files));
+  document.getElementById('lpFolder').addEventListener('change', e=>readAll(e.target.files));
+
+  const paintPartList = () => {
+    const keys = Object.keys(PART_LABELS).filter(k=>found[k]);
+    document.getElementById('lpList').innerHTML = keys.length
+      ? '<div style="display:flex;flex-direction:column;gap:5px">'+keys.map(k=>`
+          <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:#cbd5e1">
+            <input type="checkbox" class="lpPick" value="${k}" checked
+              style="width:14px;height:14px;cursor:pointer;accent-color:#3b82f6">
+            <span><b style="color:#f1f5f9">${PART_LABELS[k]}</b>${found[k].examTitle?' <span style="color:#64748b;font-size:11px">· '+esc(found[k].examTitle)+'</span>':''}</span>
+          </label>`).join('')+'</div>'
+      : '<span style="color:#64748b">No ExamSuite JSON files found yet. Choose files above.</span>';
+    document.getElementById('lpLoad').disabled = !keys.length;
+  };
+
+  document.getElementById('lpLoad').addEventListener('click',()=>{
+    const pick = {};
+    document.querySelectorAll('.lpPick').forEach(c=>{ pick[c.value]=c.checked; });
+    const shift = document.getElementById('lpShift').checked;
+    const newDate = shift ? parseDateText(document.getElementById('lpNewDate').value, calMode()) : null;
+    if(shift && pick.routine && !newDate){ toast('Enter a valid new first exam date (YYYY-MM-DD)','error'); return; }
+    if(!Object.values(pick).some(Boolean)){ toast('Tick at least one item','error'); return; }
+    try{
+      const newData = applyProjectParts(data, found, pick, {
+        newExamTitle: document.getElementById('lpTitle').value.trim()||'',
+        shiftDates: shift,
+        newFirstDate: newDate
+      });
+      newData.users = data.users; /* always keep users */
+      saveSuiteData(newData); data=getSuiteData(); closeModal();
+      renderBanner(); renderStats(); renderTools(); renderUsers();
+      toast('Parts loaded successfully');
+    } catch(e){ console.error(e); toast('Could not apply the selected files','error'); }
+  });
+});
+
+/* ---- New exam wizard ---- */
+function newExamWizard(){
+  openModal({
+    title:'New exam wizard',
+    sub:'Start a fresh exam. Carry over students, rooms and teachers from the current exam — no need to re-enter them.',
+    body:`<div class="notice info" style="margin-bottom:14px">ℹ️ This creates a new blank exam. Tick what to bring forward from the current exam data.</div>
+      <div class="field"><label for="nwTitle">New exam title *</label>
+        <input type="text" id="nwTitle" placeholder="e.g. First Terminal Examination 2084" required
+          style="background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:9px;padding:10px 12px;font-size:14px;color:#f1f5f9;width:100%;font-family:inherit"></div>
+      <div style="font-size:11.5px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;margin:14px 0 8px">Carry forward from current exam:</div>
+      <div style="display:flex;flex-direction:column;gap:7px">
+        ${[
+          ['nwStudents','✓ Students, classes & sections (roster)','Bring all roll numbers and names'],
+          ['nwRooms','✓ Rooms & building blocks','Keep the same venue layout'],
+          ['nwTeachers','✓ Teachers & invigilator settings','Keep teacher list and duty texts']
+        ].map(([id,label,hint])=>`
+          <label style="display:flex;align-items:flex-start;gap:9px;cursor:pointer;padding:9px 12px;border:1px solid rgba(255,255,255,.1);border-radius:10px;background:rgba(255,255,255,.04)">
+            <input type="checkbox" id="${id}" checked style="width:15px;height:15px;margin-top:1px;cursor:pointer;accent-color:#3b82f6;flex:0 0 15px">
+            <div><div style="font-size:13px;font-weight:700;color:#f1f5f9">${label}</div><div style="font-size:11.5px;color:#64748b;margin-top:2px">${hint}</div></div>
+          </label>`).join('')}
+      </div>`,
+    footer:`<button class="btn" data-close>Cancel</button><button class="btn primary" id="nwCreate">Create new exam</button>`
+  });
+  document.getElementById('nwCreate').addEventListener('click',()=>{
+    const title=document.getElementById('nwTitle').value.trim();
+    if(!title){ toast('Enter a title for the new exam','error'); return; }
+    const keepStudents=document.getElementById('nwStudents').checked;
+    const keepRooms=document.getElementById('nwRooms').checked;
+    const keepTeachers=document.getElementById('nwTeachers').checked;
+    const blank=emptyData();
+    blank.users=data.users;
+    blank.school={...data.school, examTitle:title};
+    blank.settings={...data.settings};
+    if(keepStudents){ blank.classes=JSON.parse(JSON.stringify(data.classes)); blank.sections=JSON.parse(JSON.stringify(data.sections)); }
+    if(keepRooms){ blank.rooms=JSON.parse(JSON.stringify(data.rooms)); blank.blocks=JSON.parse(JSON.stringify(data.blocks)); }
+    if(keepTeachers){ blank.teachers=JSON.parse(JSON.stringify(data.teachers)); blank.invig={...data.invig,days:{}}; }
+    if(data.routine){ blank.routine={...emptyData().routine,title,time:data.routine.time||'',abbr:data.routine.abbr||{},sign:data.routine.sign||''}; }
+    saveSuiteData(blank); data=getSuiteData(); closeModal();
+    renderBanner(); renderStats(); renderTools(); renderUsers();
+    toast('New exam created: '+title);
+  });
+}
+
+/* Modal */
+let activeModal=null;
+function openModal({title,sub,body,footer,onMount}){
+  closeModal();
+  const root=document.getElementById('modalRoot');
+  root.innerHTML=`<div class="modal-bg" id="modalBg">
+    <div class="modal">
+      <div class="modal-head">
+        <div><h2>${esc(title)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div>
+        <button class="modal-close" id="modalCloseBtn">×</button>
+      </div>
+      <div class="modal-body">${body}</div>
+      ${footer?`<div class="modal-foot">${footer}</div>`:''}
+    </div>
+  </div>`;
+  activeModal=root.querySelector('.modal');
+  document.getElementById('modalCloseBtn').addEventListener('click',closeModal);
+  root.querySelector('#modalBg').addEventListener('mousedown',e=>{if(e.target.id==='modalBg')closeModal();});
+  document.addEventListener('keydown',escModal);
+  root.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',closeModal));
+  if(onMount)onMount(activeModal);
+}
+function escModal(e){if(e.key==='Escape')closeModal();}
+function closeModal(){
+  if(!activeModal)return;activeModal=null;
+  document.getElementById('modalRoot').innerHTML='';
+  document.removeEventListener('keydown',escModal);
+}
+
+init();
+</script>
+</body>
+</html>

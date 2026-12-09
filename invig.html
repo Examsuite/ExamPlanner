@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invigilator Duty Planner — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm"><h1>Invigilator Planner</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#ec4899,#be185d)">👨‍🏫</div>
+      <div><div class="tool-brand-name">Invigilator Duty Planner</div><div class="tool-brand-sub">Room assignments</div></div>
+    </div>
+    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+        <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnBulkTeachers">Bulk upload teachers</button>
+      <button class="btn" id="btnAutoAll">Auto-assign all days</button>
+      <button class="btn" id="btnPrintChart">Print duty chart</button>
+      <button class="btn primary" id="btnPrintAll">Print all days</button>
+    </div>
+  </div></div>
+  <main>
+    <div class="page-head"><div><h1>Invigilator duty planner</h1><p>Add teachers, auto-assign rooms rotating fairly, adjust per day, print one A4 list per day.</p></div></div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px">
+      <div class="panel">
+        <div class="panel-head"><h2 id="teacherCount">Teachers (0)</h2><button class="btn small" id="btnAddTeacher">+ Add teacher</button></div>
+        <div class="panel-body">
+          <div id="teacherChips" style="display:flex;flex-wrap:wrap;gap:7px;margin-bottom:10px"></div>
+          <div style="display:flex;gap:7px;max-width:400px"><input type="text" id="newTeacherName" placeholder="Teacher name"><button class="btn primary" id="btnQuickAdd">Add</button></div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Duty rooms</h2></div>
+        <div class="panel-body">
+          <p class="small muted" style="margin-bottom:8px">Exam rooms are included automatically. Add extra rooms (e.g. library, ground floor) separated by commas.</p>
+          <input type="text" id="extraRooms" placeholder="e.g. Class 4, Class 5A">
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><h2>Duty texts</h2></div>
+      <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+        <div class="field"><label>Note</label><input type="text" id="ivNote"></div>
+        <div class="field"><label>Duty description</label><input type="text" id="ivDuty"></div>
+      </div>
+    </div>
+    <div id="dayView"></div>
+  </main>
+</div>
+<div id="modalRoot"></div>
+<div id="printRoot" style="display:none"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data,session,curDate=null;
+
+function init(){
+  data=getSuiteData();
+  initTheme();
+  const sess=getSession();
+  if(sess&&(sess.role==='admin'||(Array.isArray(sess.roles)&&(sess.roles.includes('admin')||sess.roles.includes('invig')))||sess.role==='invig')){session=sess;document.getElementById('loginGate').style.display='none';showApp();}
+  else document.getElementById('loginGate').style.display='grid';
+}
+document.getElementById('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=document.getElementById('lgU').value.trim().toLowerCase();
+  const p=document.getElementById('lgP').value;
+  const user=data.users.find(x=>x.username.toLowerCase()===u);
+  if(user&&(user.role==='admin'||user.role==='invig'||(Array.isArray(user.roles)&&(user.roles.includes('admin')||user.roles.includes('invig'))))&&hashPassword(u,p)===user.passwordHash){
+    setSession({...user});session=user;showApp();document.getElementById('loginGate').style.display='none';
+  } else document.getElementById('lgErr').textContent='Wrong credentials or insufficient access.';
+});
+
+function showApp(){document.getElementById('app').hidden=false;
+  initProjectWidget(()=>data,(newData)=>{data=newData;render();});loadFields();render();}
+
+function invigRooms(){return(data.rooms||[]).filter(r=>r.enabled!==false).map(r=>r.name).concat(data.invig?.extraRooms||[]);}
+function allDates(){return allExamDates(data);}
+function teacherName(id){return(data.teachers||[]).find(t=>t.id===id)?.name||'';}
+
+function loadFields(){
+  const iv=data.invig||{};
+  document.getElementById('extraRooms').value=(iv.extraRooms||[]).join(', ');
+  document.getElementById('ivNote').value=iv.note||'';
+  document.getElementById('ivDuty').value=iv.duty||'';
+}
+
+document.getElementById('extraRooms').addEventListener('change',e=>{if(!data.invig)data.invig={};data.invig.extraRooms=e.target.value.split(',').map(x=>x.trim()).filter(Boolean);saveSuiteData(data);renderDayView();});
+document.getElementById('ivNote').addEventListener('change',e=>{if(!data.invig)data.invig={};data.invig.note=e.target.value;saveSuiteData(data);});
+document.getElementById('ivDuty').addEventListener('change',e=>{if(!data.invig)data.invig={};data.invig.duty=e.target.value;saveSuiteData(data);});
+
+function render(){renderTeachers();renderDayView();}
+
+function renderTeachers(){
+  const T=data.teachers||[];
+  document.getElementById('teacherCount').textContent=`Teachers (${T.length})`;
+  document.getElementById('teacherChips').innerHTML=T.map(t=>`<span style="display:inline-flex;align-items:center;gap:5px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:999px;padding:3px 10px;font-size:12.5px">${esc(t.name)}<button data-tDel="${esc(t.id)}" style="border:0;background:none;color:#dc2626;font-size:14px;cursor:pointer;line-height:1;padding:0 2px">×</button></span>`).join('')||'<span class="muted small">No teachers yet.</span>';
+  document.getElementById('teacherChips').querySelectorAll('[data-tDel]').forEach(btn=>{btn.addEventListener('click',()=>{data.teachers=(data.teachers||[]).filter(t=>t.id!==btn.dataset.tDel);saveSuiteData(data);renderTeachers();});});
+}
+
+document.getElementById('btnQuickAdd').addEventListener('click',addTeacher);
+document.getElementById('newTeacherName').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();addTeacher();}});
+function addTeacher(){const n=document.getElementById('newTeacherName').value.trim();if(!n)return;if(!(data.teachers||[]).some(t=>t.name.toLowerCase()===n.toLowerCase())){if(!data.teachers)data.teachers=[];data.teachers.push({id:uid('t'),name:n});saveSuiteData(data);}document.getElementById('newTeacherName').value='';renderTeachers();}
+
+function renderDayView(){
+  const dates=allDates();
+  if(!curDate||!dates.includes(curDate))curDate=dates[0]||null;
+  if(!dates.length){document.getElementById('dayView').innerHTML='<div class="notice info">ℹ️ No exam dates yet. Add dates in the Routine tool first.</div>';return;}
+  const iv=data.invig||{};const day=(iv.days||{})[curDate]?.rooms||{};const rooms=invigRooms();const T=data.teachers||[];
+  const used=new Set(Object.values(day).filter(Boolean));
+  const running=T.filter(t=>!used.has(t.id));
+  document.getElementById('dayView').innerHTML=`
+    <div class="panel">
+      <div class="panel-head">
+        <div><h2>Day assignments</h2><p>Select room duties for each exam day. Everyone not assigned to a room is listed as Running.</p></div>
+        <div style="display:flex;gap:7px">
+          <button class="btn small" id="btnAutoDay">Auto-assign this day</button>
+          <button class="btn small primary" id="btnPrintDay">Print this day</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="daychips">${dates.map(d=>`<button class="daychip ${d===curDate?'active':''}" data-dsel="${esc(d)}">${esc(fmtDM(d))} · ${esc(weekdayOf(d))}</button>`).join('')}</div>
+        <div class="table-wrap">
+          <table><thead><tr><th>#</th><th>Room</th><th>Teacher</th></tr></thead>
+          <tbody>${rooms.map((r,i)=>`<tr><td>${i+1}</td><td>${esc(r)}</td><td><select data-ivRoom="${esc(r)}" style="height:32px;padding:3px 24px 3px 8px;font-size:12px;border:1px solid #d1d5db;border-radius:7px"><option value="">— none —</option>${T.map(t=>`<option value="${esc(t.id)}" ${day[r]===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}</select></td></tr>`).join('')}</tbody>
+          </table>
+        </div>
+        <p class="small muted" style="margin-top:10px"><b>Running (${running.length}):</b> ${running.map(t=>esc(t.name)).join(', ')||'—'}</p>
+      </div>
+    </div>`;
+  document.getElementById('dayView').querySelectorAll('.daychip').forEach(btn=>btn.addEventListener('click',()=>{curDate=btn.dataset.dsel;renderDayView();}));
+  document.getElementById('dayView').querySelectorAll('[data-ivRoom]').forEach(sel=>{
+    sel.addEventListener('change',()=>{
+      if(!data.invig)data.invig={};if(!data.invig.days)data.invig.days={};
+      if(!data.invig.days[curDate])data.invig.days[curDate]={rooms:{}};
+      data.invig.days[curDate].rooms[sel.dataset.ivRoom]=sel.value;
+      saveSuiteData(data);renderDayView();
+    });
+  });
+  document.getElementById('btnAutoDay')?.addEventListener('click',()=>{autoAssign(curDate);renderDayView();});
+  document.getElementById('btnPrintDay')?.addEventListener('click',()=>printDay(curDate));
+}
+
+function autoAssign(onlyDate){
+  const T=data.teachers||[];const R=invigRooms();if(!T.length||!R.length){toast('Add teachers and rooms first','error');return;}
+  const dates=allDates();
+  const count=new Map(T.map(t=>[t.id,0])),last=new Map();
+  if(!data.invig)data.invig={};if(!data.invig.days)data.invig.days={};
+  dates.forEach((date,di)=>{
+    const keep=onlyDate&&date!==onlyDate;
+    const day=(data.invig.days[date]||={rooms:{}});
+    if(!keep){
+      day.rooms={};const used=new Set();
+      for(const room of R){
+        const free=T.map((t,ti)=>({t,ti})).filter(x=>!used.has(x.t.id));if(!free.length)break;
+        free.sort((a,b)=>(count.get(a.t.id)-count.get(b.t.id))||((last.get(a.t.id)===room?1:0)-(last.get(b.t.id)===room?1:0))||((a.ti+di*3)%T.length-(b.ti+di*3)%T.length));
+        day.rooms[room]=free[0].t.id;used.add(free[0].t.id);
+      }
+    }
+    Object.entries(day.rooms).forEach(([room,id])=>{if(id){count.set(id,(count.get(id)||0)+1);last.set(id,room);}});
+  });
+  saveSuiteData(data);toast('Duties assigned');
+}
+
+function invigPageHTML(date){
+  const iv=data.invig||{};const day=iv.days?.[date]?.rooms||{};const rooms=invigRooms();
+  const T=data.teachers||[];const used=new Set(Object.values(day).filter(Boolean));
+  const running=T.filter(t=>!used.has(t.id)).map(t=>t.name);
+  const logo=data.school.logo;
+  return`<div style="width:210mm;height:296mm;padding:12mm;box-sizing:border-box;font-family:Arial,sans-serif;font-size:10pt;color:#000;page-break-after:always;break-after:page;overflow:hidden">
+    <table style="width:100%;border-collapse:collapse;margin-bottom:5mm">
+      <tr>${logo?`<td style="width:16mm;text-align:center"><img src="${logo}" style="max-height:14mm;max-width:14mm;object-fit:contain"></td>`:''}<td><b style="font-size:14pt">${esc(data.school.name||'School')}</b><br>${esc(data.school.address||'')} — ${esc(data.school.examTitle||'')}</td></tr>
+    </table>
+    <table style="width:100%;border-collapse:collapse;margin-bottom:3mm"><tr><td style="border:.6mm solid #000;font-size:13pt;font-weight:900;padding:1.5mm 2mm">Invigilators' List</td><td style="border:.6mm solid #000;font-size:13pt;padding:1.5mm 2mm">Date: ${esc(fmtDate(date))} (${esc(weekdayOf(date))})</td></tr></table>
+    <div style="display:grid;grid-template-columns:1.7fr 1fr;border:.6mm solid #000">
+      <table style="width:100%;border-collapse:collapse"><thead><tr><th style="border:.5mm solid #000;padding:1.5mm 2mm;font-size:11pt">S.N</th><th style="border:.5mm solid #000;padding:1.5mm 2mm;font-size:11pt">Room</th><th style="border:.5mm solid #000;padding:1.5mm 2mm;font-size:11pt">Teacher's Name</th></tr></thead><tbody>${rooms.map((r,i)=>`<tr><td style="border:.5mm solid #000;padding:1.5mm 2mm">${i+1}</td><td style="border:.5mm solid #000;padding:1.5mm 2mm">${esc(r)}</td><td style="border:.5mm solid #000;padding:1.5mm 2mm">${esc(teacherName(day[r]))}</td></tr>`).join('')}</tbody></table>
+      <div style="border-left:.6mm solid #000">
+        <div style="border-bottom:.5mm solid #000;padding:2mm 3mm;min-height:24mm"><b>Running:</b><br>${running.map(esc).join(', ')||'—'}</div>
+        <div style="border-bottom:.5mm solid #000;padding:2mm 3mm;min-height:18mm"><b>Note:</b> ${esc(iv.note||'')}</div>
+        <div style="padding:2mm 3mm;min-height:18mm"><b>Duty:</b> ${esc(iv.duty||'')}</div>
+      </div>
+    </div>
+    <div style="font-size:7pt;text-align:right;margin-top:4mm;color:#667085">© Devkota Sir · ExamSuite</div>
+  </div>`;
+}
+
+function printDay(date){ doPrintInvig(invigPageHTML(date), 'portrait', 'Invigilators — '+fmtDate(date)); }
+
+document.getElementById('btnPrintAll').addEventListener('click',()=>{
+  const dates=allDates();if(!dates.length){toast('No exam dates','error');return;}
+  doPrintInvig(dates.map(invigPageHTML).join(''), 'portrait', 'Invigilators');
+});
+
+document.getElementById('btnPrintChart').addEventListener('click', () => {
+  const T = data.teachers || [];
+  const dates = allDates();
+  if (!T.length) { toast('Add teachers first', 'error'); return; }
+  if (!dates.length) { toast('No exam dates', 'error'); return; }
+  doPrintInvig(dutyChartHTML(), 'landscape', 'Invigilation Duty Chart — ' + (data.school.name || 'School'));
+});
+
+document.getElementById('btnAutoAll').addEventListener('click',()=>{allDates().forEach(d=>autoAssign(d));renderDayView();toast('All days assigned');});
+
+document.getElementById('btnBulkTeachers').addEventListener('click',()=>{
+  openModal({title:'Bulk upload teachers',wide:true,
+    body:`<textarea id="btText" spellcheck="false" placeholder="One teacher per line\nLaxmi Sah\nMukesh Kumar Mahato" style="min-height:150px"></textarea>
+    <label class="switch" style="margin-top:10px"><input type="checkbox" id="btReplace"><span class="track"></span><span>Replace existing list</span></label>`,
+    footer:`<button class="btn" id="btCancel">Cancel</button><button class="btn primary" id="btSave">Add teachers</button>`
+  });
+  document.getElementById('btCancel').addEventListener('click',closeModal);
+  document.getElementById('btSave').addEventListener('click',()=>{
+    const names=document.getElementById('btText').value.split(/\r?\n/).map(l=>l.split(',')[0].trim()).filter(Boolean);
+    if(!names.length){toast('No names found','error');return;}
+    if(document.getElementById('btReplace').checked)data.teachers=[];
+    if(!data.teachers)data.teachers=[];
+    const have=new Set(data.teachers.map(t=>t.name.toLowerCase()));let added=0;
+    names.forEach(n=>{if(!have.has(n.toLowerCase())){have.add(n.toLowerCase());data.teachers.push({id:uid('t'),name:n});added++;}});
+    saveSuiteData(data);closeModal();render();toast(`${added} teacher(s) added`);
+  });
+});
+
+let activeModal=null;
+function openModal({title,wide,body,footer}){
+  closeModal();const root=document.getElementById('modalRoot');
+  root.innerHTML=`<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ${wide?'wide':''}"><div class="modal-head"><div><h2>${esc(title)}</h2></div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
+  activeModal=root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click',closeModal);
+  document.getElementById('mBg').addEventListener('mousedown',e=>{if(e.target.id==='mBg')closeModal();});
+  document.addEventListener('keydown',mEsc);
+}
+function mEsc(e){if(e.key==='Escape')closeModal();}
+function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
+
+
+function dutyChartHTML(){
+  const T=data.teachers||[], dates=allExamDates(data);
+  const logo=data.school.logo;
+  if(!T.length||!dates.length) return '<div>No data</div>';
+
+  /* Auto-size: calculate font and row height to fit in 1 landscape A4 */
+  const totalRows = T.length + 1; /* +1 header */
+  const bodyH = 180; /* mm available */
+  const rh = Math.min(12, Math.max(5, bodyH / totalRows)).toFixed(2);
+  const fs = Math.min(9, Math.max(6.5, (bodyH / totalRows) * 0.75)).toFixed(1);
+
+  const rows = T.map((t,i) => {
+    let n=0;
+    const cells = dates.map(d=>{
+      const room=Object.entries(data.invig?.days?.[d]?.rooms||{}).find(([,id])=>id===t.id)?.[0];
+      if(room)n++;
+      return '<td style="border:.4mm solid #000;padding:.5mm 1mm;text-align:center;font-size:'+fs+'pt">'
+           + (room?esc(room):'<span style="color:#94a3b8">—</span>') + '</td>';
+    }).join('');
+    return '<tr style="height:'+rh+'mm">'
+      + '<td style="border:.4mm solid #000;padding:.5mm 1mm;text-align:center;font-size:'+fs+'pt">'+(i+1)+'</td>'
+      + '<td style="border:.4mm solid #000;padding:.5mm 1.5mm;font-weight:700;font-size:'+fs+'pt">'+esc(t.name)+'</td>'
+      + cells
+      + '<td style="border:.4mm solid #000;padding:.5mm 1mm;text-align:center;font-size:'+fs+'pt;font-weight:800">'+n+'</td>'
+      + '</tr>';
+  }).join('');
+
+  const thS = 'border:.4mm solid #000;padding:.8mm 1mm;background:#f8fafc;font-size:'+fs+'pt;font-weight:900;text-align:center';
+  const dateHeaders = dates.map(d =>
+    '<th style="'+thS+'">'+esc(fmtDM(d))+'<br><span style="font-size:'+(Number(fs)-1).toFixed(1)+'pt;font-weight:600">'+esc(weekdayOf(d))+'</span></th>'
+  ).join('');
+
+  return '<div style="width:297mm;height:209mm;padding:8mm;box-sizing:border-box;'
+       + 'font-family:Arial,sans-serif;color:#000;overflow:hidden">'
+    + '<table style="width:100%;border-collapse:collapse;margin-bottom:3mm">'
+    + '<tr>'
+    + (logo?'<td style="width:14mm;text-align:center;vertical-align:middle"><img src="'+logo+'" style="max-height:12mm;max-width:12mm;object-fit:contain"></td>':'')
+    + '<td><div style="font-size:13pt;font-weight:900">'+esc(data.school.name||'School')+'</div>'
+    + '<div style="font-size:8pt">'+esc(data.school.examTitle||'')+' — Invigilation Duty Chart</div></td>'
+    + '</tr></table>'
+    + '<table style="width:100%;border-collapse:collapse;table-layout:fixed">'
+    + '<thead><tr>'
+    + '<th style="'+thS+';width:8mm">#</th>'
+    + '<th style="'+thS+';width:40mm">Teacher</th>'
+    + dateHeaders
+    + '<th style="'+thS+';width:14mm">Duties</th>'
+    + '</tr></thead>'
+    + '<tbody>'+rows+'</tbody>'
+    + '</table>'
+    + '<div style="font-size:7pt;text-align:right;margin-top:2mm;color:#94a3b8">© Devkota Sir · ExamSuite</div>'
+    + '</div>';
+}
+function doPrintInvig(html, orient, title) {
+  /* Wipe any previous print content */
+  const root = document.getElementById('printRoot');
+  root.innerHTML = '';
+  root.style.display = 'none';
+
+  /* Write fresh content */
+  root.innerHTML = html;
+  root.style.display = 'block';
+
+  /* Inject a @page rule that:
+     - sets exact A4 size
+     - hides EVERYTHING except #printRoot
+     - forces color printing  */
+  let ps = document.getElementById('__ivpz');
+  if (!ps) { ps = document.createElement('style'); ps.id = '__ivpz'; document.head.appendChild(ps); }
+  ps.textContent =
+    '@page{size:A4 ' + orient + ';margin:0}'
+    + '@media print{'
+    +   'html,body{margin:0!important;padding:0!important;background:#fff!important}'
+    +   'body>*{display:none!important}'
+    +   '#printRoot{display:block!important;margin:0!important;padding:0!important;'
+    +     '-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}'
+    + '}';
+
+  const old = document.title;
+  document.title = title;
+  setTimeout(() => {
+    window.print();
+    setTimeout(() => {
+      document.title = old;
+      root.style.display = 'none';
+      root.innerHTML = '';
+    }, 1000);
+  }, 150);
+}
+
+init();
+</script>
+</body>
+</html>

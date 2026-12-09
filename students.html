@@ -1,0 +1,356 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Students & Sections — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm"><h1>Students & Sections</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#10b981,#059669)">🎓</div>
+      <div><div class="tool-brand-name">Students &amp; Sections</div><div class="tool-brand-sub">Roster management</div></div>
+    </div>
+    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+        <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnBulkImport">Paste / Import CSV</button>
+      <button class="btn" id="btnManageClasses">Manage classes</button>
+      <button class="btn" id="btnAddSection">+ Add section</button>
+      <button class="btn" id="btnExclude">Exclude from plan…</button>
+      <button class="btn primary" id="btnAddClass">+ Add class</button>
+    </div>
+  </div></div>
+  <main>
+    <div class="page-head">
+      <div><h1>Students &amp; sections</h1><p>Add classes, sections and roll numbers. Bulk-import real names. Exclude specific roll numbers from the seating plan.</p></div>
+    </div>
+    <div class="mini-stats" id="stats"></div>
+    <div id="warnings"></div>
+    <div class="panel">
+      <div class="panel-head"><div><h2>Sections</h2><p>Each row is one section. Roll numbers are generated automatically.</p></div>
+        <span class="muted small" id="secSummary"></span>
+      </div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Class</th><th>Section</th><th>Students</th><th>Roll prefix</th><th>Start</th><th>Pad</th><th>Preview</th><th></th></tr></thead>
+        <tbody id="secBody"></tbody>
+      </table></div>
+    </div>
+    <div style="display:grid;grid-template-columns:1.1fr .9fr;gap:16px">
+      <div class="panel">
+        <div class="panel-head"><div><h2>Roster preview</h2><p id="rosterCount">—</p></div>
+          <input type="search" id="rosterSearch" placeholder="Search roll or name…" style="max-width:200px;height:32px;padding:4px 9px;font-size:12px">
+        </div>
+        <div class="table-wrap" style="max-height:420px">
+          <table><thead><tr><th>Roll</th><th>Name</th><th>Class</th><th>Section</th><th>Excluded</th></tr></thead>
+          <tbody id="rosterBody"></tbody></table>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Excluded from seating plan</h2></div>
+        <div class="panel-body" id="excludedBody"></div>
+      </div>
+    </div>
+  </main>
+</div>
+<div id="modalRoot"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data,session;
+const PALETTE_LOCAL=['#2563eb','#d97706','#db2777','#7c3aed','#0891b2','#16a34a','#ea580c','#4f46e5','#0f766e','#be123c'];
+
+function init(){
+  data=getSuiteData();
+  initTheme();
+  const sess=getSession();
+  if(sess&&(sess.role==='admin'||(Array.isArray(sess.roles)&&(sess.roles.includes('admin')||sess.roles.includes('students')))||sess.role==='students')){session=sess;document.getElementById('loginGate').style.display='none';showApp();}
+  else document.getElementById('loginGate').style.display='grid';
+}
+document.getElementById('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=document.getElementById('lgU').value.trim().toLowerCase();
+  const p=document.getElementById('lgP').value;
+  const user=data.users.find(x=>x.username.toLowerCase()===u);
+  if(user&&(user.role==='admin'||user.role==='students'||(Array.isArray(user.roles)&&(user.roles.includes('admin')||user.roles.includes('students'))))&&hashPassword(u,p)===user.passwordHash){
+    setSession({...user});session=user;showApp();document.getElementById('loginGate').style.display='none';
+  } else document.getElementById('lgErr').textContent='Wrong credentials or insufficient access.';
+});
+
+function showApp(){document.getElementById('app').hidden=false;
+  initProjectWidget(()=>data,(newData)=>{data=newData;render();});render();}
+
+function render(){
+  renderStats();renderWarnings();renderSections();renderRoster();renderExcluded();
+}
+
+function renderStats(){
+  const total=data.sections.reduce((n,s)=>n+s.students.length,0);
+  document.getElementById('stats').innerHTML=[
+    ['Classes',data.classes.length,'Defined'],
+    ['Sections',data.sections.length,'Total sections'],
+    ['Students',total,'In roster'],
+    ['Excluded',totalExcluded(),'From seating plan']
+  ].map(([k,v,s])=>`<div class="mini-stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+}
+
+function totalExcluded(){return(data.unplanned||[]).reduce((n,u)=>n+u.rolls.length,0);}
+
+function renderWarnings(){
+  const w=[];
+  if(!data.classes.length)w.push(`<div class="notice info">ℹ️ No classes yet. Click <b>+ Add class</b> to start.</div>`);
+  document.getElementById('warnings').innerHTML=w.join('');
+}
+
+function renderSections(){
+  const ss=sortedSections(data);
+  document.getElementById('secSummary').textContent=ss.length+' section(s) · '+data.sections.reduce((n,s)=>n+s.students.length,0)+' students';
+  document.getElementById('secBody').innerHTML=ss.map(sec=>{
+    const preview=sec.students.length?esc(sec.students[0].roll)+(sec.students.length>1?' → '+esc(sec.students[sec.students.length-1].roll):''):'<span class="faint">none</span>';
+    const cls=data.classes.map(c=>`<option value="${esc(c.id)}" ${c.id===sec.classId?'selected':''}>${esc(c.name)}</option>`).join('');
+    return`<tr data-sec="${esc(sec.id)}">
+      <td><select class="ts" data-f="classId">${cls}</select></td>
+      <td><input class="ti" data-f="name" value="${esc(sec.name)}" maxlength="8"></td>
+      <td><input class="ti" type="number" data-f="count" value="${sec.count}" min="0" max="999" style="width:70px"></td>
+      <td><input class="ti" data-f="prefix" value="${esc(sec.prefix)}" maxlength="20"></td>
+      <td><input class="ti" type="number" data-f="start" value="${sec.start}" min="1" max="9999" style="width:65px"></td>
+      <td><input class="ti" type="number" data-f="pad" value="${sec.pad}" min="1" max="6" style="width:55px"></td>
+      <td class="mono small">${preview}</td>
+      <td><button class="btn small danger" data-del="${esc(sec.id)}">✕</button></td>
+    </tr>`;
+  }).join('')||`<tr><td colspan="8" style="padding:20px;text-align:center;color:#94a3b8">No sections yet.</td></tr>`;
+}
+
+document.getElementById('secBody').addEventListener('change',e=>{
+  const row=e.target.closest('[data-sec]');if(!row)return;
+  const sec=data.sections.find(s=>s.id===row.dataset.sec);if(!sec)return;
+  const f=e.target.dataset.f;const v=e.target.value;
+  if(f==='classId'){sec.classId=v;}
+  else if(f==='name'){const val=v.trim();if(!val)return;sec.name=val;}
+  else if(f==='count'){sec.count=Math.min(999,Math.max(0,parseInt(v)||0));}
+  else if(f==='prefix'){sec.prefix=v;}
+  else if(f==='start'){sec.start=Math.max(1,parseInt(v)||1);}
+  else if(f==='pad'){sec.pad=Math.min(6,Math.max(1,parseInt(v)||2));}
+  sec.students=makeStudents(sec,sec.students);sec.count=sec.students.length;
+  saveSuiteData(data);render();
+});
+document.getElementById('secBody').addEventListener('click',e=>{
+  const btn=e.target.closest('[data-del]');if(!btn)return;
+  const sec=data.sections.find(s=>s.id===btn.dataset.del);if(!sec)return;
+  if(!confirm(`Delete section ${classLabel(data,sec.classId)}-${sec.name} and its ${sec.students.length} students?`))return;
+  data.sections=data.sections.filter(s=>s.id!==btn.dataset.del);saveSuiteData(data);render();toast('Section deleted');
+});
+
+function renderRoster(){
+  const q=(document.getElementById('rosterSearch').value||'').toLowerCase().trim();
+  const rows=[];
+  const excluded=getExcludedRolls();
+  for(const sec of sortedSections(data)){
+    for(const st of sec.students){
+      if(q&&!`${st.roll} ${st.name} ${classLabel(data,sec.classId)} ${sec.name}`.toLowerCase().includes(q))continue;
+      rows.push({sec,st});
+    }
+  }
+  const total=data.sections.reduce((n,s)=>n+s.students.length,0);
+  document.getElementById('rosterCount').textContent=q?`${rows.length} of ${total} students`:`${total} students`;
+  document.getElementById('rosterBody').innerHTML=rows.map(({sec,st})=>{
+    const isEx=excluded.has(st.roll+'||'+sec.id);
+    return`<tr ${isEx?'style="color:#94a3b8;background:#fafafa"':''}><td class="mono" style="font-weight:700">${esc(st.roll)}</td><td>${esc(st.name)||'<span class="faint">—</span>'}</td><td>${esc(classLabel(data,sec.classId))}</td><td>${esc(sec.name)}</td><td>${isEx?'<span class="chip bad">Excluded</span>':''}</td></tr>`;
+  }).join('')||`<tr><td colspan="5" style="padding:20px;text-align:center;color:#94a3b8">${q?'No matches':'No students yet'}</td></tr>`;
+}
+
+function getExcludedRolls(){
+  const s=new Set();
+  (data.unplanned||[]).forEach(u=>{u.rolls.forEach(r=>s.add(r+'||'+u.secId));});
+  return s;
+}
+
+function renderExcluded(){
+  const up=data.unplanned||[];
+  if(!up.length){document.getElementById('excludedBody').innerHTML='<p class="muted small">No students excluded from seating plan.</p>';return;}
+  document.getElementById('excludedBody').innerHTML=up.map(u=>{
+    const sec=data.sections.find(s=>s.id===u.secId);if(!sec||!u.rolls.length)return'';
+    return`<div style="margin-bottom:10px"><div class="small" style="font-weight:700;margin-bottom:4px">${esc(classLabel(data,sec.classId))} · ${esc(sec.name)} (${u.rolls.length})</div><div class="absent-list">${u.rolls.map(r=>`<span class="absent-chip absent">${esc(r)}</span>`).join('')}</div></div>`;
+  }).join('')||'<p class="muted small">No students excluded.</p>';
+}
+
+document.getElementById('rosterSearch').addEventListener('input',debounce(()=>renderRoster(),150));
+
+/* Add class */
+document.getElementById('btnAddClass').addEventListener('click',()=>{
+  const color=PALETTE_LOCAL[data.classes.length%PALETTE_LOCAL.length];
+  openModal({title:'Add class',
+    body:`<div class="form-grid"><div class="field"><label>Class name</label><input id="acName" placeholder="e.g. 8 or Class 11" required maxlength="24"></div><div class="field"><label>Colour</label><input id="acColor" type="color" value="${color}" style="padding:3px;height:38px;cursor:pointer"></div></div>`,
+    footer:`<button class="btn" id="acCancel">Cancel</button><button class="btn primary" id="acSave">Add</button>`
+  });
+  document.getElementById('acCancel').addEventListener('click',closeModal);
+  document.getElementById('acSave').addEventListener('click',()=>{
+    const name=document.getElementById('acName').value.trim();
+    if(!name){toast('Enter a class name','error');return;}
+    if(data.classes.some(c=>c.name.toLowerCase()===name.toLowerCase())){toast('Class already exists','error');return;}
+    data.classes.push({id:uid('c'),name,color:document.getElementById('acColor').value||color});
+    saveSuiteData(data);closeModal();render();toast('Class added');
+  });
+});
+
+/* Manage classes */
+document.getElementById('btnManageClasses').addEventListener('click',()=>{
+  openModal({title:'Manage classes',wide:true,
+    body:`<div id="mclList">${data.classes.map(c=>{const ss=data.sections.filter(s=>s.classId===c.id);return`<div style="display:grid;grid-template-columns:28px 1fr auto auto;gap:8px;align-items:center;border:1px solid #e2e8f0;border-radius:9px;padding:7px 10px;margin-bottom:7px;background:#fff" data-mcl="${esc(c.id)}"><input type="color" value="${esc(c.color)}" data-mclf="color" style="width:28px;height:28px;padding:1px;border:1px solid #d1d5db;border-radius:5px;cursor:pointer"><input type="text" value="${esc(c.name)}" data-mclf="name" maxlength="24" class="ti"><span class="muted small">${ss.length} sec · ${ss.reduce((n,s)=>n+s.students.length,0)} students</span><button class="btn small danger" data-mclDel="${esc(c.id)}">Delete</button></div>`;}).join('')||'<p class="muted">No classes yet.</p>'}</div>`,
+    footer:`<button class="btn primary" id="mclClose">Done</button>`
+  });
+  document.getElementById('mclClose').addEventListener('click',closeModal);
+  document.getElementById('mclList').addEventListener('change',e=>{
+    const row=e.target.closest('[data-mcl]');if(!row)return;
+    const cls=data.classes.find(c=>c.id===row.dataset.mcl);if(!cls)return;
+    if(e.target.dataset.mclf==='name'){const v=e.target.value.trim();if(v)cls.name=v;}
+    if(e.target.dataset.mclf==='color')cls.color=e.target.value;
+    saveSuiteData(data);render();
+  });
+  document.getElementById('mclList').addEventListener('click',e=>{
+    const btn=e.target.closest('[data-mclDel]');if(!btn)return;
+    const cls=data.classes.find(c=>c.id===btn.dataset.mclDel);if(!cls)return;
+    const ss=data.sections.filter(s=>s.classId===cls.id);
+    if(!confirm(`Delete class ${cls.name}?${ss.length?` Also deletes ${ss.length} sections and their students.`:''}`))return;
+    data.sections=data.sections.filter(s=>s.classId!==cls.id);
+    data.classes=data.classes.filter(c=>c.id!==btn.dataset.mclDel);
+    saveSuiteData(data);closeModal();render();toast('Class deleted');
+  });
+});
+
+/* Add section */
+document.getElementById('btnAddSection').addEventListener('click',()=>{
+  if(!data.classes.length){toast('Add a class first','error');return;}
+  const opts=data.classes.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+  openModal({title:'Add section',
+    body:`<div class="form-grid">
+      <div class="field"><label>Class</label><select id="asClass">${opts}</select></div>
+      <div class="field"><label>Section</label><input id="asName" value="A" maxlength="8"></div>
+      <div class="field"><label>Students</label><input type="number" id="asCount" value="30" min="0" max="999"></div>
+      <div class="field"><label>Roll prefix</label><input id="asPrefix" placeholder="e.g. 8A-"></div>
+      <div class="field"><label>Start at</label><input type="number" id="asStart" value="1" min="1"></div>
+      <div class="field"><label>Digits</label><input type="number" id="asPad" value="2" min="1" max="6"></div>
+    </div>`,
+    footer:`<button class="btn" id="asCancel">Cancel</button><button class="btn primary" id="asSave">Add</button>`
+  });
+  const autoPrefix=()=>{const c=data.classes.find(x=>x.id===document.getElementById('asClass').value);if(c)document.getElementById('asPrefix').value=c.name+(document.getElementById('asName').value.trim())+'-';};
+  document.getElementById('asClass').addEventListener('change',autoPrefix);
+  document.getElementById('asName').addEventListener('input',autoPrefix);
+  autoPrefix();
+  document.getElementById('asCancel').addEventListener('click',closeModal);
+  document.getElementById('asSave').addEventListener('click',()=>{
+    const classId=document.getElementById('asClass').value;
+    const name=document.getElementById('asName').value.trim();
+    if(!name){toast('Enter section name','error');return;}
+    if(data.sections.some(s=>s.classId===classId&&s.name.toLowerCase()===name.toLowerCase())){toast('Section already exists','error');return;}
+    const sec={id:uid('sec'),classId,name,count:Math.min(999,parseInt(document.getElementById('asCount').value)||0),prefix:document.getElementById('asPrefix').value,start:Math.max(1,parseInt(document.getElementById('asStart').value)||1),pad:Math.min(6,parseInt(document.getElementById('asPad').value)||2),students:[]};
+    sec.students=makeStudents(sec);sec.count=sec.students.length;
+    data.sections.push(sec);saveSuiteData(data);closeModal();render();toast('Section added');
+  });
+});
+
+/* Exclude from plan */
+document.getElementById('btnExclude').addEventListener('click',()=>{
+  const secs=sortedSections(data).filter(s=>s.students.length);
+  if(!secs.length){toast('No students yet','error');return;}
+  if(!data.unplanned)data.unplanned=[];
+  const tempUp=JSON.parse(JSON.stringify(data.unplanned));
+  const getT=secId=>(tempUp.find(u=>u.secId===secId)||{}).rolls||[];
+  const setT=(secId,rolls)=>{const i=tempUp.findIndex(u=>u.secId===secId);if(!rolls.length){if(i>=0)tempUp.splice(i,1);}else if(i>=0)tempUp[i].rolls=rolls;else tempUp.push({secId,rolls});};
+  openModal({title:'Exclude roll numbers from seating plan',wide:true,
+    body:`<div class="notice info">ℹ️ Click a roll number to toggle its exclusion. Excluded students won't be placed in any room when the seating plan is generated.</div><div id="exBody"></div>`,
+    footer:`<button class="btn" id="exClear">Clear all</button><button class="btn" id="exCancel">Cancel</button><button class="btn primary" id="exSave">Save</button>`
+  });
+  const renderEx=()=>{
+    document.getElementById('exBody').innerHTML=secs.map(sec=>{
+      const marked=getT(sec.id);
+      return`<div style="margin-bottom:12px"><div style="font-weight:700;font-size:12.5px;margin-bottom:4px">${esc(classLabel(data,sec.classId))} · Section ${esc(sec.name)} ${marked.length?`<span class="chip bad">${marked.length} excluded</span>`:''}</div><div class="absent-list">${sec.students.map(st=>`<button type="button" class="absent-chip ${marked.includes(st.roll)?'absent':''}" data-sec="${esc(sec.id)}" data-roll="${esc(st.roll)}">${esc(st.roll)}</button>`).join('')}</div></div>`;
+    }).join('');
+    document.getElementById('exBody').querySelectorAll('.absent-chip').forEach(btn=>{btn.addEventListener('click',()=>{const r=getT(btn.dataset.sec);const i=r.indexOf(btn.dataset.roll);if(i>=0)r.splice(i,1);else r.push(btn.dataset.roll);setT(btn.dataset.sec,r);renderEx();});});
+  };
+  renderEx();
+  document.getElementById('exClear').addEventListener('click',()=>{tempUp.length=0;renderEx();});
+  document.getElementById('exCancel').addEventListener('click',closeModal);
+  document.getElementById('exSave').addEventListener('click',()=>{data.unplanned=tempUp;saveSuiteData(data);closeModal();render();const tot=tempUp.reduce((n,u)=>n+u.rolls.length,0);toast(tot?`${tot} roll number(s) excluded`:'All students included');});
+});
+
+/* Bulk import */
+document.getElementById('btnBulkImport').addEventListener('click',()=>{
+  openModal({title:'Paste or import student list',wide:true,
+    body:`<div class="notice info">ℹ️ Format: <code>Class, Section, Roll, Name</code> per row. Name is optional. Header row is fine.</div>
+    <div style="display:flex;gap:8px;margin-bottom:7px"><button class="btn small" id="biTemplate">Download template</button><label class="btn small" style="margin:0">Choose CSV<input type="file" id="biFile" accept=".csv,.txt" style="display:none"></label></div>
+    <textarea id="biText" spellcheck="false" placeholder="Class,Section,Roll,Name\n8,A,8A-01,Aarav Sharma"></textarea>
+    <label class="switch" style="margin-top:10px"><input type="checkbox" id="biReplace" checked><span class="track"></span><span>Replace entire roster</span></label>`,
+    footer:`<button class="btn" id="biCancel">Cancel</button><button class="btn primary" id="biImport">Import</button>`
+  });
+  document.getElementById('biTemplate').addEventListener('click',()=>download('student-template.csv','\uFEFFClass,Section,Roll,Name\r\n8,A,8A-01,Student Name\r\n','text/csv'));
+  document.getElementById('biFile').addEventListener('change',e=>{const f=e.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>{document.getElementById('biText').value=String(r.result||'');};r.readAsText(f);});
+  document.getElementById('biCancel').addEventListener('click',closeModal);
+  document.getElementById('biImport').addEventListener('click',()=>{
+    const text=document.getElementById('biText').value;const replace=document.getElementById('biReplace').checked;
+    const result=importRoster(text,replace);
+    if(!result.ok){toast(result.message,'error');return;}
+    saveSuiteData(data);closeModal();render();toast(result.message);
+  });
+});
+
+function importRoster(text,replaceAll){
+  const lines=String(text||'').replace(/^\uFEFF/,'').split(/\r?\n/).map(l=>l.trim()).filter(Boolean);
+  if(!lines.length)return{ok:false,message:'Paste at least one row.'};
+  let rows=lines.map(l=>l.includes('\t')?l.split('\t').map(x=>x.trim()):l.split(',').map(x=>x.trim()));
+  const h=rows[0].map(x=>x.toLowerCase());
+  if(h.some(x=>x.includes('roll'))&&h.some(x=>x.includes('class')))rows=rows.slice(1);
+  const grouped=new Map();let skipped=0;
+  for(const row of rows){
+    if(!row.length)continue;
+    let cls=String(row[0]||'').trim().replace(/^class\s*/i,'').trim();
+    let sec=String(row[1]||'').trim()||'A';
+    let roll=String(row[2]||'').trim();
+    let name=String(row[3]||'').trim();
+    if(!cls||!roll){skipped++;continue;}
+    const key=cls.toLowerCase()+'||'+sec.toLowerCase();
+    if(!grouped.has(key))grouped.set(key,{cls,sec,students:[]});
+    grouped.get(key).students.push({roll,name});
+  }
+  if(!grouped.size)return{ok:false,message:'No valid rows found.'};
+  if(replaceAll){data.classes=[];data.sections=[];}
+  let added=0;
+  for(const g of grouped.values()){
+    let cls=data.classes.find(c=>c.name.toLowerCase()===g.cls.toLowerCase());
+    if(!cls){cls={id:uid('c'),name:g.cls,color:PALETTE_LOCAL[data.classes.length%PALETTE_LOCAL.length]};data.classes.push(cls);}
+    let secObj=data.sections.find(s=>s.classId===cls.id&&s.name.toLowerCase()===g.sec.toLowerCase());
+    if(!secObj){secObj={id:uid('sec'),classId:cls.id,name:g.sec,count:0,prefix:'',start:1,pad:2,students:[]};data.sections.push(secObj);}
+    const sorted=g.students.slice().sort((a,b)=>naturalCompare(a.roll,b.roll));
+    secObj.students=sorted.map(st=>({id:uid('stu'),roll:st.roll,name:st.name}));
+    secObj.count=secObj.students.length;added+=secObj.count;
+  }
+  return{ok:true,message:`${added} students imported (${grouped.size} sections)`};
+}
+
+/* Modal */
+let activeModal=null;
+function openModal({title,wide,body,footer}){
+  closeModal();
+  const root=document.getElementById('modalRoot');
+  root.innerHTML=`<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ${wide?'wide':''}"><div class="modal-head"><div><h2>${esc(title)}</h2></div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
+  activeModal=root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click',closeModal);
+  document.getElementById('mBg').addEventListener('mousedown',e=>{if(e.target.id==='mBg')closeModal();});
+  document.addEventListener('keydown',mEsc);
+}
+function mEsc(e){if(e.key==='Escape')closeModal();}
+function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
+
+init();
+</script>
+</body>
+</html>

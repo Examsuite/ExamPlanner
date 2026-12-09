@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Attendance & Copy Tally — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+<style>
+/* On-screen attendance page preview */
+.att-page-wrap{
+  width:297mm;height:209mm;padding:3mm;box-sizing:border-box;
+  background:#fff;color:#000;overflow:hidden;
+  margin:0 auto 20px;box-shadow:0 2px 14px rgba(0,0,0,.18);
+  font-family:Arial,sans-serif;position:relative;
+}
+.att-head-row{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:.6mm solid #000;padding-bottom:2mm;margin-bottom:2.5mm;gap:5mm}
+.att-school-name{font-size:13pt;font-weight:900;line-height:1.1}
+.att-school-sub{font-size:8pt;font-weight:600;color:#333}
+.att-room-name{text-align:right;font-size:16pt;font-weight:900;line-height:1.1}
+.att-room-meta{font-size:8pt;font-weight:600;color:#333;text-align:right}
+.att-tbl{width:100%;border-collapse:collapse}
+.att-tbl th,.att-tbl td{border:.35mm solid #000;padding:.7mm 1mm;vertical-align:middle;overflow:hidden}
+.att-tbl th{font-weight:800;text-align:center;background:#f8fafc;font-size:7.5pt;white-space:nowrap}
+.att-tbl td.c{text-align:center}
+.att-tbl td.b{font-weight:800}
+.att-tbl td.hatch{background:repeating-linear-gradient(45deg,#fff,#fff 1mm,#ccc 1mm,#ccc 1.5mm);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.att-tbl tr.sig-row td{font-weight:800;text-align:center;font-size:9pt;height:11mm;vertical-align:bottom;padding-bottom:1.5mm}
+.att-preview{background:#e8edf5;padding:16px;border-radius:12px;overflow:auto;margin-top:14px}
+</style>
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm"><h1>Attendance System</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#06b6d4,#0284c7)">✅</div>
+      <div><div class="tool-brand-name">Attendance &amp; Copy Tally</div><div class="tool-brand-sub">Room registers</div></div>
+    </div>
+    <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+      <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnMarkAbsent">Mark absents…</button>
+      <button class="btn" id="btnPrintBlock">Print by block…</button>
+      <button class="btn" id="btnPrintCurrent">Print this room</button>
+      <button class="btn primary" id="btnPrintAll">Print all rooms</button>
+    </div>
+  </div></div>
+  <main>
+    <div class="page-head"><div><h1>Attendance sheets</h1><p>Landscape A4 per room. Hatched boxes = that class has no exam on that date. Mark absents, print by block, room, or all.</p></div></div>
+    <div class="mini-stats" id="stats"></div>
+    <div id="warnings"></div>
+    <div class="panel" style="margin-bottom:16px">
+      <div class="panel-head">
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <div class="field" style="margin:0;min-width:170px"><label for="attRoom">Room</label><select id="attRoom"></select></div>
+          <div class="field" style="margin:0;min-width:170px"><label for="attSort">Sort by</label>
+            <select id="attSort">
+              <option value="roll">Class → Section → Roll</option>
+              <option value="seat">Seat position</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="att-preview" id="attPreview"></div>
+    <div class="muted-card" style="border:1px dashed #d1d5db;border-radius:10px;padding:12px 16px;color:#64748b;font-size:12px;margin-top:12px">
+      <b>How it works:</b> each room gets one or more landscape A4 pages.
+      Students sign in the box under each exam date. Hatched (shaded) boxes = that class has no exam that day.
+      The last row is the invigilator's signature.
+    </div>
+  </main>
+</div>
+<div id="modalRoot"></div>
+<div id="printRoot" style="display:none"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data, session, curRoomId = null;
+
+function init() {
+  data = getSuiteData();
+  initTheme();
+  const sess = getSession();
+  if (sess && (sess.role === 'admin' || (Array.isArray(sess.roles) && sess.roles.includes('attendance')) || sess.role === 'attendance')) {
+    session = sess;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else document.getElementById('loginGate').style.display = 'grid';
+}
+
+document.getElementById('loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = document.getElementById('lgU').value.trim().toLowerCase();
+  const p = document.getElementById('lgP').value;
+  const user = data.users.find(x => x.username.toLowerCase() === u);
+  const allowed = user && hashPassword(u, p) === user.passwordHash &&
+    (user.role === 'admin' || user.role === 'attendance' || (Array.isArray(user.roles) && (user.roles.includes('attendance') || user.roles.includes('admin'))));
+  if (allowed) {
+    setSession({...user}); session = user;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else document.getElementById('lgErr').textContent = 'Wrong credentials or insufficient access.';
+});
+
+function showApp() {
+  document.getElementById('app').hidden = false;
+  initProjectWidget(() => data, (newData) => { data = newData; render(); });
+  render();
+}
+
+/* ---- helpers ---- */
+function enabledRooms() { return (data.rooms || []).filter(r => r.enabled !== false); }
+
+function studentsInRoom(roomId) {
+  if (!data.plan?.seats) return [];
+  const smap = new Map(); allStudents(data).forEach(s => smap.set(s.id, s));
+  const out = [];
+  Object.entries(data.plan.seats).forEach(([k, id]) => {
+    if (!k.startsWith(roomId + '|')) return;
+    const s = smap.get(id); if (s) out.push({...s, _seatKey: k});
+  });
+  return out;
+}
+
+function getSort() { return document.getElementById('attSort')?.value || 'roll'; }
+
+function sortStudents(list, sort) {
+  const co = new Map(data.classes.map((c, i) => [c.id, i]));
+  if (sort === 'seat') {
+    return list.slice().sort((a, b) => {
+      const pa = a._seatKey?.split('|')||[], pb = b._seatKey?.split('|')||[];
+      const ra = parseInt(pa[2]?.replace('r',''))||0, rb = parseInt(pb[2]?.replace('r',''))||0;
+      const ca = parseInt(pa[1]?.replace('c',''))||0, cb2 = parseInt(pb[1]?.replace('c',''))||0;
+      const ia = parseInt(pa[3]?.replace('s',''))||0, ib = parseInt(pb[3]?.replace('s',''))||0;
+      return ra-rb || ca-cb2 || ia-ib;
+    });
+  }
+  return list.slice().sort((a, b) =>
+    (co.get(a.classId)??99) - (co.get(b.classId)??99) ||
+    naturalCompare(a.sectionName, b.sectionName) ||
+    naturalCompare(a.roll, b.roll)
+  );
+}
+
+function attendanceDates(students) {
+  return examDateSet(data, new Set(students.map(s => s.classId)));
+}
+
+function render() {
+  const rooms = enabledRooms();
+  if (!data.plan?.seats) {
+    document.getElementById('warnings').innerHTML = '<div class="notice info">ℹ️ No seating plan yet. Generate one in the Seating tool first.</div>';
+    document.getElementById('attPreview').innerHTML = '';
+    document.getElementById('stats').innerHTML = '';
+    return;
+  }
+  document.getElementById('warnings').innerHTML = '';
+  const sort = getSort();
+  const rosters = rooms.map(r => ({ room: r, students: sortStudents(studentsInRoom(r.id), sort) })).filter(x => x.students.length);
+  renderStats(rosters);
+
+  const sel = document.getElementById('attRoom');
+  sel.innerHTML = rosters.map(x => `<option value="${esc(x.room.id)}">${esc(x.room.name)} (${x.students.length})</option>`).join('');
+  if (curRoomId && rosters.some(x => x.room.id === curRoomId)) sel.value = curRoomId;
+  else curRoomId = rosters[0]?.room.id || null;
+  if (curRoomId) sel.value = curRoomId;
+
+  const cur = rosters.find(x => x.room.id === curRoomId) || rosters[0];
+  if (cur) {
+    document.getElementById('attPreview').innerHTML = buildRoomPagesHTML(cur.room, cur.students);
+  } else {
+    document.getElementById('attPreview').innerHTML = '<p class="muted" style="padding:20px;text-align:center">No students in this room.</p>';
+  }
+}
+
+function renderStats(rosters) {
+  const total = rosters.reduce((n, x) => n + x.students.length, 0);
+  const totalDates = allExamDates(data).length;
+  const totalAbsent = Object.values(data.absentLog || {}).reduce((n, d) => n + Object.values(d).reduce((a, r) => a + r.length, 0), 0);
+  document.getElementById('stats').innerHTML = [
+    ['Rooms', rosters.length, 'With seated students'],
+    ['Students', total, 'In seating plan'],
+    ['Exam dates', totalDates, 'In routine'],
+    ['Absent marks', totalAbsent, 'Recorded']
+  ].map(([k,v,s]) => `<div class="mini-stat"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join('');
+}
+
+/* ---- Build attendance page HTML (matches original seatwise att2 style) ---- */
+function buildRoomPagesHTML(room, students) {
+  if (!students.length) return '';
+
+  const dates = attendanceDates(students);
+  const exMap = new Map();
+  (data.exams || []).forEach(e => {
+    if (!exMap.has(e.classId)) exMap.set(e.classId, new Set());
+    exMap.get(e.classId).add(e.date);
+  });
+  const hasNames = students.some(s => s.name);
+
+  /* Chunk dates: max 12 per page (fewer for safety with more cols) */
+  const MAX_DATES = 12;
+  const dChunks = [];
+  for (let i = 0; i < Math.max(dates.length, 1); i += MAX_DATES)
+    dChunks.push(dates.slice(i, i + MAX_DATES));
+
+  /* EQUAL 2-PAGE split per date chunk:
+     - If students count is even: half and half
+     - If odd: first page gets 1 more
+     - Pages: always exactly 2 (or 1 if <= 10 students)
+     Invigilator signature row: ONLY on the LAST page of each chunk group */
+  const totalStu = students.length;
+  const useMultiPage = totalStu > 20;
+  let stuPages = [];
+  if (useMultiPage) {
+    const p1count = Math.ceil(totalStu / 2);
+    stuPages = [ students.slice(0, p1count), students.slice(p1count) ];
+  } else {
+    stuPages = [ students ];
+  }
+  /* Remove empty pages */
+  stuPages = stuPages.filter(p => p.length > 0);
+
+  let html = '';
+  dChunks.forEach(chunk => {
+    const totalPages = stuPages.length;
+    stuPages.forEach((pg, pgIdx) => {
+      const isLastPage = pgIdx === stuPages.length - 1;
+
+      /* Row height: fit students + header (+ sig row on last page) into 190mm */
+      /* Page inner = 209mm - 2×3mm padding = 203mm
+         Header (~18mm) + ATTENDANCE SHEET bar (~6mm) + margin (~3mm) = 27mm overhead
+         Remaining for table ≈ 176mm */
+      const rowsForHeight = pg.length + 1 + (isLastPage ? 1 : 0);
+      const rh = Math.min(10.5, Math.max(4.5, 176 / rowsForHeight)).toFixed(2);
+      const fs = Math.min(9, Math.max(6.5, 172 / rowsForHeight * 0.8)).toFixed(1);
+      const fsh = Math.max(5, Number(fs) - 1.5).toFixed(1); /* date header font */
+
+      /* Column widths: Roll | Name? | date cols */
+      const rollMm = 26;
+      const nameMm = hasNames ? 38 : 0;
+      const totalDateW = 282 - rollMm - nameMm;
+      const dateMm = chunk.length
+        ? Math.min(16, Math.max(7, Math.floor(totalDateW / chunk.length)))
+        : 25;
+
+      const colgroup =
+        '<col style="width:' + rollMm + 'mm">'
+        + (hasNames ? '<col style="width:' + nameMm + 'mm">' : '')
+        + (chunk.length ? chunk : [null]).map(() => '<col style="width:' + dateMm + 'mm">').join('');
+
+      const dateHeaders = chunk.length
+        ? chunk.map(d =>
+            '<th class="c" style="font-size:' + fsh + 'pt">'
+            + esc(fmtDM(d)) + '<br>'
+            + '<span style="font-size:' + (Number(fsh)-1).toFixed(1) + 'pt;font-weight:600">'
+            + esc(weekdayOf(d)) + '</span></th>'
+          ).join('')
+        : '<th class="c">Sign</th>';
+
+      const thS = 'border:.35mm solid #000;padding:.7mm 1mm;font-weight:900;'
+                + 'text-align:center;background:#f8fafc;font-size:' + fs + 'pt';
+      const tdS = 'border:.35mm solid #000;padding:.7mm 1mm;vertical-align:middle';
+
+      /* Start number for roll display */
+      const startNum = stuPages.slice(0, pgIdx).reduce((n, p) => n + p.length, 0) + 1;
+
+      const rows = pg.map((s, i) => {
+        const rollNum = startNum + i;
+        /* Show full roll number as stored (e.g. 6S-01, 10T-05) */
+        const rollFmt = esc(s.roll);
+
+        const isAbsForAny = dates.some(d =>
+          ((data.absentLog || {})[d]?.[s.sectionId] || []).includes(s.roll)
+        );
+        const rowStyle = 'height:' + rh + 'mm' + (isAbsForAny ? ';background:#fff8f8' : '');
+
+        const dateCells = chunk.length
+          ? chunk.map(d => {
+              if (!exMap.get(s.classId)?.has(d)) {
+                return '<td class="hatch" style="' + tdS + '"></td>';
+              }
+              const isAbs = ((data.absentLog || {})[d]?.[s.sectionId] || []).includes(s.roll);
+              return '<td class="c" style="' + tdS + (isAbs ? ';background:#fef9f9;color:#dc2626;font-weight:700' : '') + '">'
+                + (isAbs ? '✗' : '') + '</td>';
+            }).join('')
+          : '<td style="' + tdS + '"></td>';
+
+        return '<tr style="' + rowStyle + '">'
+          + '<td style="' + tdS + ';font-weight:800;text-align:center;font-size:' + fs + 'pt">' + esc(rollFmt) + '</td>'
+          + (hasNames ? '<td style="' + tdS + ';font-size:' + (Number(fs)-0.5).toFixed(1) + 'pt">' + esc(s.name || '') + '</td>' : '')
+          + dateCells
+          + '</tr>';
+      }).join('');
+
+      /* Invigilator signature row: ONLY on last page */
+      const sigRow = isLastPage
+        ? '<tr style="height:' + rh + 'mm">'
+          + '<td colspan="' + (1 + (hasNames ? 1 : 0)) + '" style="' + tdS + ';font-weight:800;text-align:center;'
+          + 'vertical-align:bottom;padding-bottom:1.5mm;font-size:9pt">Invigilator Signature</td>'
+          + (chunk.length ? chunk : [null]).map(() => '<td style="' + tdS + '"></td>').join('')
+          + '</tr>'
+        : '';
+
+      html += '<div class="att-page-wrap">'
+        /* Page header — centered school block, room info right, title bar below */
+        + '<div style="display:flex;align-items:center;justify-content:space-between;'
+        + 'gap:4mm;margin-bottom:1.5mm">'
+          /* Left: logo */
+          + (data.school.logo
+              ? '<img src="' + data.school.logo + '" style="height:14mm;width:14mm;object-fit:contain;flex:0 0 14mm">'
+              : '<div style="width:14mm;flex:0 0 14mm"></div>')
+          /* Center: school name (big) + address·exam directly below, centered */
+          + '<div style="flex:1;text-align:center;min-width:0">'
+            + '<div style="font-size:14pt;font-weight:900;line-height:1.1">'
+            + esc(data.school.name || 'School') + '</div>'
+            + '<div style="font-size:8.5pt;font-weight:600;line-height:1.25">'
+            + esc([data.school.address, data.school.examTitle].filter(Boolean).join(' \u00b7 '))
+            + '</div>'
+          + '</div>'
+          /* Right: room info */
+          + '<div style="text-align:right;flex:0 0 auto">'
+            + '<div style="font-size:13pt;font-weight:900;line-height:1.1">' + esc(room.name) + '</div>'
+            + '<div style="font-size:8pt;font-weight:600">Students: ' + totalStu
+            + (totalPages > 1 ? ' \u00b7 Page ' + (pgIdx + 1) + ' of ' + totalPages : '')
+            + '</div>'
+          + '</div>'
+        + '</div>'
+        /* ATTENDANCE SHEET title bar — centered, bordered */
+        + '<div style="text-align:center;border:.5mm solid #000;'
+        + 'font-size:11pt;font-weight:900;letter-spacing:.35em;'
+        + 'padding:1.2mm;margin-bottom:2mm">ATTENDANCE SHEET</div>'
+        /* Attendance table */
+        + '<table class="att-tbl"><colgroup>' + colgroup + '</colgroup>'
+          + '<thead><tr>'
+          + '<th style="' + thS + ';width:' + rollMm + 'mm">Roll</th>'
+          + (hasNames ? '<th style="' + thS + ';width:' + nameMm + 'mm">Name</th>' : '')
+          + dateHeaders
+          + '</tr></thead>'
+          + '<tbody>' + rows + sigRow + '</tbody>'
+        + '</table>'
+        + '<div style="position:absolute;right:4mm;bottom:2mm;font-size:6pt;color:#94a3b8">© Devkota Sir · ExamSuite</div>'
+        + '</div>';
+    });
+  });
+  return html;
+}
+
+function triggerPrint(html, orient, title) {
+  const root = document.getElementById('printRoot');
+  root.innerHTML = html; root.style.display = 'block';
+  let ps = document.getElementById('__pz');
+  if (!ps) { ps = document.createElement('style'); ps.id = '__pz'; document.head.appendChild(ps); }
+  ps.textContent = `@page{size:A4 ${orient};margin:0}@media print{html,body{margin:0!important;padding:0!important;background:#fff!important}body>*{display:none!important}#printRoot{display:block!important;margin:0!important;padding:0!important;-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}.att-page-wrap{width:297mm!important;height:209mm!important;min-height:0!important;padding:3mm!important;margin:0!important;box-shadow:none!important;page-break-after:always;break-after:page;overflow:hidden!important;box-sizing:border-box!important}.att-page-wrap:last-child{page-break-after:auto!important;break-after:auto!important}}`;
+  const old = document.title; document.title = title;
+  setTimeout(() => { window.print(); setTimeout(() => { document.title = old; root.style.display = ''; }, 800); }, 100);
+}
+
+function buildAllHTML() {
+  let html = '';
+  enabledRooms().forEach(room => {
+    const stu = sortStudents(studentsInRoom(room.id), getSort());
+    if (stu.length) html += buildRoomPagesHTML(room, stu);
+  });
+  return html;
+}
+
+/* ---- Events ---- */
+document.getElementById('attRoom').addEventListener('change', e => { curRoomId = e.target.value; render(); });
+document.getElementById('attSort').addEventListener('change', () => render());
+
+document.getElementById('btnPrintAll').addEventListener('click', () => {
+  const html = buildAllHTML();
+  if (!html) { toast('No seated students to print', 'error'); return; }
+  triggerPrint(html, 'landscape', 'Attendance — ' + data.school.name);
+});
+
+document.getElementById('btnPrintCurrent').addEventListener('click', () => {
+  const room = (data.rooms || []).find(r => r.id === curRoomId); if (!room) return;
+  const stu = sortStudents(studentsInRoom(curRoomId), getSort());
+  if (!stu.length) { toast('No students in this room', 'error'); return; }
+  triggerPrint(buildRoomPagesHTML(room, stu), 'landscape', 'Attendance — ' + room.name);
+});
+
+document.getElementById('btnPrintBlock').addEventListener('click', () => {
+  const blocks = data.blocks || [];
+  if (!blocks.length) { toast('No building blocks defined', 'error'); return; }
+  openModal({
+    title: 'Print block attendance',
+    body: `<div style="display:flex;flex-direction:column;gap:7px">
+      ${blocks.map(b => `<label class="switch">
+        <input type="checkbox" class="bpick" value="${esc(b.id)}" checked>
+        <span class="track"></span>
+        <span>${esc(b.name)} — ${(b.roomIds||[]).length} room(s)</span>
+      </label>`).join('')}
+    </div>`,
+    footer: `<button class="btn" id="bpCancel">Cancel</button><button class="btn primary" id="bpGo">Print</button>`
+  });
+  document.getElementById('bpCancel').addEventListener('click', closeModal);
+  document.getElementById('bpGo').addEventListener('click', () => {
+    const sel = new Set(Array.from(document.querySelectorAll('.bpick')).filter(c => c.checked).map(c => c.value));
+    if (!sel.size) { toast('Select at least one block', 'error'); return; }
+    let html = '';
+    blocks.filter(b => sel.has(b.id)).forEach(b => {
+      const bRooms = (b.roomIds || []).map(id => (data.rooms || []).find(r => r.id === id)).filter(r => r?.enabled !== false);
+      /* Cover page */
+      html += `<div class="att-page-wrap" style="display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center">
+        ${data.school.logo ? `<img src="${data.school.logo}" style="max-height:28mm;max-width:40mm;object-fit:contain;margin-bottom:4mm">` : ''}
+        <div style="font-size:20pt;font-weight:900;margin-bottom:3mm">${esc(data.school.name || 'School')}</div>
+        <div style="font-size:11pt;font-weight:700;margin-bottom:5mm">${esc(data.school.examTitle || '')}</div>
+        <div style="font-size:26pt;font-weight:900;border:1mm solid #000;padding:4mm 12mm;border-radius:4mm;margin-bottom:3mm">${esc(b.name)}</div>
+        <div style="font-size:10pt;color:#444">Rooms: ${bRooms.map(r => esc(r.name)).join(', ') || '—'}</div>
+      </div>`;
+      bRooms.forEach(room => {
+        const stu = sortStudents(studentsInRoom(room.id), getSort());
+        if (stu.length) html += buildRoomPagesHTML(room, stu);
+      });
+    });
+    if (!html) { toast('No students in selected blocks', 'error'); return; }
+    closeModal();
+    triggerPrint(html, 'landscape', 'Block Attendance');
+  });
+});
+
+/* ---- Mark absents ---- */
+document.getElementById('btnMarkAbsent').addEventListener('click', () => {
+  const dates = allExamDates(data);
+  if (!dates.length) { toast('No exam dates', 'error'); return; }
+  let selDate = dates[0];
+  openModal({
+    title: 'Mark absent students', wide: true,
+    body: `<div class="daychips" id="absDates">${dates.map(d => `<button class="daychip ${d===selDate?'active':''}" data-ad="${esc(d)}">${esc(fmtDM(d))} ${esc(weekdayOf(d))}</button>`).join('')}</div><div id="absBody"></div>`,
+    footer: `<button class="btn" id="absClear">Clear this day</button><button class="btn" id="absCancel">Cancel</button><button class="btn primary" id="absSave">Save</button>`
+  });
+  const tempLog = JSON.parse(JSON.stringify(data.absentLog || {}));
+  const getA = (date, secId) => (tempLog[date] || {})[secId] || [];
+  const setA = (date, secId, rolls) => {
+    if (!tempLog[date]) tempLog[date] = {};
+    if (!rolls.length) delete tempLog[date][secId]; else tempLog[date][secId] = rolls;
+  };
+  const renderAbs = () => {
+    const secs = sectionsOnDate(data, selDate);
+    document.getElementById('absBody').innerHTML = secs.map(sec => {
+      const abs = getA(selDate, sec.id);
+      return `<div style="margin-bottom:12px">
+        <div style="font-weight:700;font-size:12.5px;margin-bottom:4px">
+          ${esc(classLabel(data, sec.classId))} · ${esc(sec.name)}
+          <span class="chip ${abs.length?'bad':'ok'}" style="margin-left:5px">${abs.length} absent</span>
+        </div>
+        <div class="absent-list">${sec.students.map(st =>
+          `<button type="button" class="absent-chip ${abs.includes(st.roll)?'absent':''}" data-asc="${esc(sec.id)}" data-ar="${esc(st.roll)}">${esc(st.roll)}</button>`
+        ).join('')}</div>
+      </div>`;
+    }).join('') || '<p class="muted small">No sections have exams on this day.</p>';
+    document.getElementById('absBody').querySelectorAll('.absent-chip').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const r = getA(selDate, btn.dataset.asc);
+        const i = r.indexOf(btn.dataset.ar);
+        if (i >= 0) r.splice(i, 1); else r.push(btn.dataset.ar);
+        setA(selDate, btn.dataset.asc, r); renderAbs();
+      });
+    });
+  };
+  renderAbs();
+  document.getElementById('absDates').querySelectorAll('[data-ad]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      selDate = btn.dataset.ad;
+      document.querySelectorAll('[data-ad]').forEach(b => b.classList.toggle('active', b.dataset.ad === selDate));
+      renderAbs();
+    });
+  });
+  document.getElementById('absClear').addEventListener('click', () => { if (tempLog[selDate]) delete tempLog[selDate]; renderAbs(); });
+  document.getElementById('absCancel').addEventListener('click', closeModal);
+  document.getElementById('absSave').addEventListener('click', () => {
+    data.absentLog = tempLog; saveSuiteData(data); closeModal(); render();
+    toast('Absent marks saved');
+  });
+});
+
+/* ---- Modal ---- */
+let activeModal = null;
+function openModal({ title, wide, body, footer }) {
+  closeModal();
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = `<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ${wide?'wide':''}"><div class="modal-head"><div><h2>${esc(title)}</h2></div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
+  activeModal = root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mBg').addEventListener('mousedown', e => { if (e.target.id === 'mBg') closeModal(); });
+  document.addEventListener('keydown', mEsc);
+}
+function mEsc(e) { if (e.key === 'Escape') closeModal(); }
+function closeModal() { if (!activeModal) return; activeModal = null; document.getElementById('modalRoot').innerHTML = ''; document.removeEventListener('keydown', mEsc); }
+
+init();
+</script>
+</body>
+</html>

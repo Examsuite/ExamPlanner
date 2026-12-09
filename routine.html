@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Exam Routine Generator — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+<style>
+.rt-drag{cursor:grab;user-select:none;text-align:center;color:#94a3b8;width:22px}
+tr[data-ri]{transition:opacity .15s}
+.rt-cell-input{width:100%;padding:5px 7px;border:1px solid #e2e8f0;border-radius:7px;font-size:12px;min-height:30px}
+.rt-cell-input:focus{border-color:#2563eb;outline:3px solid rgba(37,99,235,.12)}
+.preview-wrap{background:#e8edf5;padding:14px;border-radius:12px;overflow:auto}
+.preview-box{width:148.5mm;height:104.5mm;background:#fff;border:.3mm solid #000;padding:3.5mm 4mm;box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column}
+.coldef-chip{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;margin:2px}
+.coldef-chip.T{background:#fdf4ff;border-color:#e9d5ff;color:#6b21a8}
+/* No visible outer border on routine table wrapper */
+#rtPreview table{border-collapse:collapse}
+#rtPreview table th,#rtPreview table td{border:.3mm solid #000}
+#rtPreview .preview-box{border:.5mm solid #ccc}
+</style>
+</head>
+<body>
+
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm">
+    <h1>Routine Generator</h1>
+    <p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div class="topbar">
+    <div class="topbar-inner">
+      <div class="tool-brand">
+        <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#3b82f6,#1d4ed8)">📅</div>
+        <div><div class="tool-brand-name">Routine Generator</div><div class="tool-brand-sub">Exam Schedule</div></div>
+      </div>
+      <div class="top-actions"><div id="projWidget" style="display:contents"></div>
+        <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+        <a href="index.html" class="btn secondary">← Dashboard</a>
+        <button class="btn" id="btnAutoGen">Auto-generate</button>
+        <label class="btn secondary" style="gap:5px;font-size:11.5px">
+          Gap <input type="number" id="rtGap" value="8" min="0" max="40" style="width:40px;height:22px;padding:2px 5px;font-size:11px;border:1px solid #d1d5db;border-radius:5px;min-height:22px"> pt
+        </label>
+        <label class="btn secondary" style="gap:5px;font-size:11.5px">
+          Copies <input type="number" id="rtPages" value="1" min="1" max="60" style="width:40px;height:22px;padding:2px 5px;font-size:11px;border:1px solid #d1d5db;border-radius:5px;min-height:22px">
+        </label>
+        <label class="btn secondary" style="gap:5px;font-size:11.5px">
+          Per A4 <select id="rtPerPage" style="height:22px;padding:2px 20px 2px 5px;font-size:11px;border:1px solid #d1d5db;border-radius:5px;min-height:22px">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="4" selected>4</option>
+            <option value="6">6</option>
+          </select>
+        </label>
+        <button class="btn primary" id="btnPrintRt">Print</button>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <div class="page-head">
+      <div>
+        <h1>Exam routine maker</h1>
+        <p id="colsNote">Classes with a section named <b>T</b> automatically get separate G and T columns. Drag ⠿ to reorder rows.</p>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Details &amp; signature</h2></div>
+      <div class="panel-body">
+        <div class="form-grid">
+          <div class="field"><label>Exam title</label><input type="text" id="rtTitle"></div>
+          <div class="field"><label>Exam time</label><input type="text" id="rtTime"></div>
+          <div class="field full">
+            <label for="rtFootnote">Footnote (2 lines beside Principal signature — Nepali/English supported)</label>
+            <textarea id="rtFootnote" rows="2"
+              style="min-height:56px;max-height:72px;font-family:inherit,'Noto Sans Devanagari','Mukta',sans-serif;
+                     font-size:13px;text-align:center;line-height:1.6;resize:vertical;
+                     border:1px solid #d1d5db;border-radius:9px;padding:8px 10px;width:100%;
+                     background:#fafaf8"
+              placeholder="Line 1 (e.g. सम्पूर्ण परीक्षार्थीहरुलाई शुभकामना।)&#10;Line 2 (e.g. Best wishes to all examinees.)"></textarea>
+            <span class="hint" style="font-size:10.5px;color:#94a3b8">
+              Press <kbd style="background:#f1f5f9;border:1px solid #d1d5db;border-radius:4px;padding:1px 5px;font-size:10px">Enter</kbd>
+              for second line. Both lines appear centered beside Principal signature on each slip.
+            </span>
+            <div id="footnotePreview" style="margin-top:7px;padding:8px 12px;background:#fff;
+              border:1px solid #e2e8f0;border-radius:8px;text-align:center;
+              font-family:inherit,'Noto Sans Devanagari','Mukta',sans-serif;
+              font-size:12px;line-height:1.6;min-height:40px;color:#374151;
+              display:flex;flex-direction:column;align-items:center;justify-content:center">
+              <span style="color:#94a3b8;font-size:11px">Footnote preview will appear here…</span>
+            </div>
+          </div>
+          <div class="field full"><label>Principal signature (PNG)</label>
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+              <span id="signPreview" class="muted small">No signature uploaded.</span>
+              <label class="btn small" style="margin:0">Upload PNG<input type="file" id="rtSign" accept="image/*" style="display:none"></label>
+              <button class="btn small" id="btnClearSign" style="display:none">Remove</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Dates &amp; holidays</h2></div>
+      <div class="panel-body">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;margin-bottom:12px">
+          <div class="field" style="margin-bottom:0"><label>From</label><input type="text" id="rtFrom" placeholder="YYYY-MM-DD" style="width:138px"></div>
+          <div class="field" style="margin-bottom:0"><label>To</label><input type="text" id="rtTo" placeholder="YYYY-MM-DD" style="width:138px"></div>
+          <label class="switch"><input type="checkbox" id="rtSkipSat" checked><span class="track"></span><span>Skip Sat</span></label>
+          <button class="btn small" id="btnAddDates">Add dates</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+          <div class="field" style="margin-bottom:0"><label>Holiday date</label><input type="text" id="rtHolDate" placeholder="YYYY-MM-DD" style="width:138px"></div>
+          <div class="field" style="margin-bottom:0"><label>Label</label><input type="text" id="rtHolLabel" value="HOLIDAY" style="width:140px"></div>
+          <button class="btn small" id="btnAddHol">Add holiday</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Routine grid</h2>
+          <p id="colsList">Active columns: —</p>
+        </div>
+      </div>
+      <div class="table-wrap" style="overflow:auto">
+        <table>
+          <thead><tr id="rtHead"><th style="width:22px"></th><th>Date</th><th></th></tr></thead>
+          <tbody id="rtBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Abbreviations (short names)</h2><button class="btn small" id="btnAbbrReset">Reset defaults</button></div>
+      <div class="panel-body">
+        <p class="small muted" style="margin-bottom:8px">One per line: <code>full name = short name</code></p>
+        <textarea id="rtAbbr" style="min-height:100px"></textarea>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Print preview (1 of 4)</h2></div>
+      <div class="panel-body">
+        <div class="preview-wrap"><div class="preview-box" id="rtPreview"></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="printRoot"></div>
+
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data, session, rtDragSrc=null;
+
+function init(){
+  data=getSuiteData();
+  initTheme();
+  const sess=getSession();
+  if(sess&&(sess.role==='admin'||(Array.isArray(sess.roles)&&(sess.roles.includes('admin')||sess.roles.includes('routine')))||sess.role==='routine')){session=sess;document.getElementById('loginGate').style.display='none';showApp();}
+  else document.getElementById('loginGate').style.display='grid';
+}
+
+document.getElementById('loginForm').addEventListener('submit',e=>{
+  e.preventDefault();
+  const u=document.getElementById('lgU').value.trim().toLowerCase();
+  const p=document.getElementById('lgP').value;
+  const user=data.users.find(x=>x.username.toLowerCase()===u);
+  if(user&&(user.role==='admin'||user.role==='routine'||(Array.isArray(user.roles)&&(user.roles.includes('admin')||user.roles.includes('routine'))))&&hashPassword(u,p)===user.passwordHash){
+    setSession({...user});session=user;showApp();document.getElementById('loginGate').style.display='none';
+  } else document.getElementById('lgErr').textContent='Wrong credentials or insufficient access.';
+});
+
+function showApp(){
+  document.getElementById('app').hidden=false;
+  initProjectWidget(()=>data,(newData)=>{data=newData;loadFields();renderHead();renderBody();renderPreview();});
+  loadFields();renderHead();renderBody();renderPreview();
+}
+
+/* ---- helpers ---- */
+function getR(){return data.routine||{};}
+function colDefs(){return buildColumnDefs(data);}
+
+function routineRows(){
+  const hol=new Map((getR().holidays||[]).map(h=>[h.date,h.label]));
+  const allD=new Set();
+  (data.exams||[]).forEach(e=>allD.add(e.date));
+  (getR().dates||[]).forEach(d=>allD.add(d));
+  hol.forEach((_,d)=>allD.add(d));
+  const ordered=[...(getR().dates||[]).filter(d=>allD.has(d))];
+  allD.forEach(d=>{if(!ordered.includes(d))ordered.push(d);});
+  const rows=[];
+  ordered.forEach(d=>{
+    if(hol.has(d)){
+      const prev=rows[rows.length-1];
+      if(prev&&prev.holiday&&isoToMs(d)-isoToMs(prev.dates[prev.dates.length-1])===86400000)prev.dates.push(d);
+      else rows.push({holiday:true,dates:[d],label:hol.get(d)});
+    }else rows.push({date:d});
+  });
+  return rows;
+}
+
+function saveR(){ data.routine=data.routine||{}; saveSuiteData(data); }
+
+/* ---- load fields ---- */
+function loadFields(){
+  const R=getR();
+  document.getElementById('rtTitle').value=R.title||'';
+  document.getElementById('rtTime').value=R.time||'';
+  document.getElementById('rtGap').value=R.gap||8;
+  const ftn=document.getElementById('rtFootnote');
+  if(ftn){
+    ftn.value=R.footnote||'';
+    /* Populate preview on load */
+    const fpv=document.getElementById('footnotePreview');
+    if(fpv){
+      const lines=(R.footnote||'').split('\n').map(l=>l.trim()).filter(Boolean);
+      fpv.innerHTML=lines.length
+        ? lines.map(l=>'<div style="font-family:inherit,\'Noto Sans Devanagari\',\'Mukta\',sans-serif">'+esc(l)+'</div>').join('')
+        : '<span style="color:#94a3b8;font-size:11px">Footnote preview will appear here\u2026</span>';
+    }
+  }
+  const abbr=R.abbr||{};
+  document.getElementById('rtAbbr').value=Object.entries({...ABBR_DEFAULT,...abbr}).map(([k,v])=>`${k} = ${v}`).join('\n');
+  updateSignPreview();
+}
+
+function updateSignPreview(){
+  const sp=document.getElementById('signPreview'),cb=document.getElementById('btnClearSign');
+  if(getR().sign){sp.innerHTML=`<img src="${getR().sign}" style="height:44px;border:1px solid #e2e8f0;border-radius:6px;padding:2px;background:#fff">`;cb.style.display='';}
+  else{sp.textContent='No signature uploaded.';cb.style.display='none';}
+}
+
+/* ---- render routine grid ---- */
+function renderHead(){
+  const cols=colDefs();
+  const tr=document.getElementById('rtHead');
+  while(tr.children.length>2)tr.removeChild(tr.lastChild);
+  cols.forEach(c=>{const th=document.createElement('th');th.textContent=c.label;tr.appendChild(th);});
+  const thAct=document.createElement('th');thAct.textContent='';tr.appendChild(thAct);
+  document.getElementById('colsList').innerHTML='Columns: '+cols.map(c=>`<span class="coldef-chip ${c.isTG||''}">${esc(c.label)}</span>`).join(' ');
+}
+
+function renderBody(){
+  const rows=routineRows(),cols=colDefs();
+  const tb=document.getElementById('rtBody');
+  let sn=0;
+  tb.innerHTML=rows.map((r,ri)=>{
+    if(r.holiday)return`<tr draggable="true" data-ri="${ri}" style="background:#fffbeb">
+      <td class="rt-drag">⠿</td>
+      <td>${esc(r.dates.map(d=>dateToInput(d,calMode())).join(', '))}</td>
+      <td colspan="${cols.length}"><input class="rt-cell-input" data-rh="${esc(r.dates[0])}" value="${esc(r.label)}"></td>
+      <td style="white-space:nowrap"><button class="btn small" data-rt="hol-off" data-d="${esc(r.dates.join(','))}">Make exam day</button> <button class="btn small danger" data-rt="del" data-d="${esc(r.dates.join(','))}">✕</button></td>
+      </tr>`;
+    sn++;
+    return`<tr draggable="true" data-ri="${ri}" data-date="${esc(r.date)}">
+      <td class="rt-drag">⠿</td>
+      <td style="white-space:nowrap;font-size:12px"><b>${esc(dateToInput(r.date,calMode()))}</b> <span class="muted">${esc(weekdayOf(r.date))}</span></td>
+      ${cols.map(col=>`<td><input class="rt-cell-input" data-rc="${esc(r.date)}|${esc(col.classId)}|${esc(col.sectionId||'')}" value="${esc(getColSubject(data,col,r.date))}"></td>`).join('')}
+      <td style="white-space:nowrap"><button class="btn small" data-rt="hol-on" data-d="${esc(r.date)}">Holiday</button> <button class="btn small danger" data-rt="del" data-d="${esc(r.date)}">✕</button></td>
+      </tr>`;
+  }).join('')||`<tr><td colspan="${cols.length+3}" style="padding:20px;text-align:center;color:#94a3b8">No dates yet — add a range above.</td></tr>`;
+  wireDrag(tb);
+}
+
+function wireDrag(tb){
+  tb.addEventListener('dragstart',e=>{const r=e.target.closest('tr[data-ri]');if(!r)return;rtDragSrc=Number(r.dataset.ri);r.style.opacity='.4';e.dataTransfer.effectAllowed='move';});
+  tb.addEventListener('dragover',e=>{e.preventDefault();$$('tr',tb).forEach(r=>r.style.outline='');const r=e.target.closest('tr[data-ri]');if(r)r.style.outline='2px dashed #2563eb';});
+  tb.addEventListener('dragleave',()=>$$('tr',tb).forEach(r=>r.style.outline=''));
+  tb.addEventListener('drop',e=>{
+    e.preventDefault();$$('tr',tb).forEach(r=>{r.style.outline='';r.style.opacity='';});
+    const row=e.target.closest('tr[data-ri]');if(!row||rtDragSrc===null)return;
+    const dest=Number(row.dataset.ri);if(rtDragSrc===dest)return;
+    const rows=routineRows();const srcRow=rows[rtDragSrc],destRow=rows[dest];
+    if(!srcRow||!destRow||srcRow.holiday||destRow.holiday){toast('Cannot reorder holiday rows','error');return;}
+    const dArr=data.routine.dates;
+    const si=dArr.indexOf(srcRow.date),di2=dArr.indexOf(destRow.date);
+    if(si>=0&&di2>=0)[dArr[si],dArr[di2]]=[dArr[di2],dArr[si]];
+    (data.exams||[]).forEach(ex=>{if(ex.date===srcRow.date)ex.date='__tmp__';else if(ex.date===destRow.date)ex.date=srcRow.date;});
+    (data.exams||[]).forEach(ex=>{if(ex.date==='__tmp__')ex.date=destRow.date;});
+    saveR();renderBody();renderPreview();toast('Rows swapped');
+  });
+  tb.addEventListener('dragend',()=>$$('tr',tb).forEach(r=>{r.style.opacity='';r.style.outline='';}));
+}
+
+function renderPreview(){
+  const pv=document.getElementById('rtPreview');
+  const rows=routineRows();
+  if(!rows.length){pv.innerHTML='<span class="muted small">Add dates to see preview.</span>';return;}
+  pv.innerHTML=buildBoxHTML(1);
+}
+
+/* ---- routine box HTML ---- */
+function buildBoxHTML(k,cols2){
+  const cols=cols2||colDefs();
+  const rows=routineRows();
+  const n=rows.length+1;
+
+  /* Row height: fill available space; never below 3.2*k mm */
+  const availH = k===1 ? 72 : 148;
+  const rh = Math.min(8*k, Math.max(3.2*k, availH/n));
+
+  /* Font sizes: data/date/subj cells = fsDat; school name = fsDat+1pt (max 2pt larger) */
+  const fsDat  = Math.min(k===1?7.5:9,   Math.max(k===1?6:7,   rh*1.1));
+  const fsName = Math.min(k===1?8.5:11,  Math.min(fsDat+2, fsDat+(k===1?1:2)));
+  const fsAddr = fsDat;   /* address same size as subject cells */
+  const sg     = 12*k;
+  const bw     = k===1?'.3mm':'.4mm';
+
+  const thS = 'border:'+bw+' solid #000;text-align:center;font-weight:900;font-size:'+fsDat.toFixed(1)+'pt;height:'+rh.toFixed(2)+'mm;padding:0 .4mm;overflow:hidden;background:#fff';
+  const tdS = 'border:'+bw+' solid #000;text-align:center;font-weight:700;font-size:'+fsDat.toFixed(1)+'pt;height:'+rh.toFixed(2)+'mm;padding:0 .4mm;overflow:hidden';
+
+  let sn=0;
+  const abbr=data.routine?.abbr||{};
+  const body=rows.map(r=>{
+    if(r.holiday)return '<tr>'
+      +'<td style="'+tdS+'">'+esc(r.dates.map(d=>dateToInput(d,calMode())).join(', '))+'</td>'
+      +'<td colspan="'+cols.length+'" style="'+tdS+';font-weight:900;letter-spacing:.18em">'+esc(r.label)+'</td>'
+      +'</tr>';
+    sn++;
+    return '<tr>'
+      +'<td style="'+tdS+'">'+sn+'</td>'
+      +'<td style="'+tdS+'">'+esc(dateToInput(r.date,calMode()))+'</td>'
+      +cols.map(col=>'<td style="'+tdS+'">'+esc(shortSubject(getColSubject(data,col,r.date),abbr))+'</td>').join('')
+      +'</tr>';
+  }).join('');
+
+  const logo=data.school.logo;
+  const R=getR();
+  const footnote = R.footnote||'';
+
+  /* ---- Header: logo flush-left beside school name block ----
+     The logo sits INSIDE the header cell as an inline-flex item on the LEFT,
+     with the text block (name + address + title) immediately to its right.
+     Logo height = spans from top of name to bottom of address line exactly.
+     No separate table cells — everything in one flex div so they're as close as possible. */
+
+  /* Total height of name+address lines in mm (1pt = 0.353mm) */
+  const nameH  = fsName * 1.15 * 0.353;
+  const addrH  = fsAddr * 1.20 * 0.353;
+  /* Logo spans name + address (not title — keeps logo compact and close to the two key lines) */
+  const logoSpanH = nameH + addrH;
+  /* At k=1 (4-per-A4): 10–16mm; at k=2 (full A4): 16–24mm */
+  const logoH = Math.max(k===1 ? 10 : 16, Math.min(k===1 ? 16 : 24, logoSpanH));
+
+  /* Gap between logo right-edge and text: just 1–2mm */
+  const logoGap = k===1 ? '1.5mm' : '2.5mm';
+
+  const headerHtml =
+    '<div style="display:flex;align-items:center;justify-content:center;'
+    +'margin-bottom:'+(k===1?'.6':'1.2')+'mm;width:100%">'
+
+    /* Logo — only if uploaded; flush against text */
+    +(logo
+      ? '<img src="'+logo+'" style="'
+        +'height:'+logoH.toFixed(1)+'mm;'
+        +'width:'+logoH.toFixed(1)+'mm;'      /* square bounding box */
+        +'object-fit:contain;'
+        +'object-position:center center;'
+        +'flex:0 0 '+logoH.toFixed(1)+'mm;'  /* don't shrink */
+        +'margin-right:'+logoGap+';'          /* tight gap to text */
+        +'display:block;'
+        +'vertical-align:middle">'
+      : '')
+
+    /* Text block: school name, address, title — vertically centered as a group */
+    +'<div style="display:flex;flex-direction:column;align-items:center;text-align:center;'
+    +'justify-content:center;min-width:0;flex:1">'
+    +'<div style="font-size:'+fsName.toFixed(1)+'pt;font-weight:900;line-height:1.15;'
+    +'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;text-align:center">'
+    +esc(data.school.name||'School')+'</div>'
+    +'<div style="font-size:'+fsAddr.toFixed(1)+'pt;font-weight:600;line-height:1.2;'
+    +'white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;text-align:center">'
+    +esc(data.school.address||'')+'</div>'
+    +'<div style="font-size:'+(fsDat*0.95).toFixed(1)+'pt;font-weight:800;line-height:1.2;'
+    +'margin-top:.2mm;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;width:100%;text-align:center">'
+    +esc(R.title||'')+(R.time?' \u00b7 TIME: '+esc(R.time):'')+'</div>'
+    +'</div>'
+
+    +'</div>';
+
+  /* Routine table */
+  const tableHtml =
+    '<table style="width:100%;border-collapse:collapse;table-layout:fixed">'
+    +'<colgroup><col style="width:7%"><col style="width:17%">'+cols.map(()=>'<col>').join('')+'</colgroup>'
+    +'<thead><tr>'
+    +'<th style="'+thS+'">S.N.</th>'
+    +'<th style="'+thS+'">DATE</th>'
+    +cols.map(col=>'<th style="'+thS+'">'+esc(col.label)+'</th>').join('')
+    +'</tr></thead>'
+    +'<tbody>'+body+'</tbody>'
+    +'</table>';
+
+  /* Footnote + signature: footnote is ONE ROW ABOVE the signature line.
+     Layout (bottom of the slip):
+       ┌─────────────────────────────────────────┐
+       │  [footnote line 1 — centered full width] │  ← one line above
+       │  [footnote line 2 — centered full width] │
+       ├─────────────────────────────────────────┤
+       │                       [Principal ───────]│  ← signature at bottom-right
+       └─────────────────────────────────────────┘
+  */
+  /* ---- Footer: footnote BELOW table (no overlap), then signature.
+     Structure (bottom of slip, all inside page):
+       [routine table]                    ← ends with its own border
+       ── 1.5mm clear gap ──
+       [footnote line 1 — centered]
+       [footnote line 2 — centered]
+       ── 1mm clear gap ──
+       [signature: right-aligned]
+     No border-top on the footer block (the table bottom border is enough). */
+  const fnSz  = Math.max(5.5, fsDat * 0.85).toFixed(1);
+  const sigSz = Math.max(5.5, fsDat * 0.85).toFixed(1);
+
+  /* Convert footnote newlines → <br> so each line prints separately */
+  const footnoteHtml = footnote
+    ? footnote.split('\n').map(l => esc(l.trim())).filter(Boolean).join('<br>')
+    : '';
+
+  const footHtml =
+    '<div style="margin-top:auto;flex-shrink:0;'        /* pin to bottom of page */
+    +'padding-top:'+(k===1?'1.5':'2.5')+'mm">'         /* clear gap below table */
+
+    /* Row 1: footnote — full width, centered, no border of its own */
+    +(footnoteHtml
+      ? '<div style="text-align:center;font-size:'+fnSz+'pt;line-height:1.5;font-weight:600;'
+        +'font-family:inherit,\'Noto Sans Devanagari\',\'Mukta\',sans-serif;'
+        +'width:100%;word-break:break-word">'
+        +footnoteHtml
+        +'</div>'
+      : '')
+
+    /* Row 2: signature — right-aligned, BELOW footnote with its own gap */
+    +'<div style="display:flex;justify-content:flex-end;align-items:flex-end;'
+    +'margin-top:'+(footnoteHtml ? (k===1?'1.5':'2.5') : (k===1?'4':'8'))+'mm">'
+    +'<div style="display:flex;flex-direction:column;align-items:center;'
+    +'min-width:'+(22*k).toFixed(0)+'mm;text-align:center">'
+    +(R.sign
+      ? '<img src="'+R.sign+'" style="max-height:'+Math.max(6,sg-6)+'mm;max-width:'+(22*k)+'mm;'
+        +'mix-blend-mode:multiply;display:block;margin:0 auto">'
+      : '')
+    +'<div style="border-top:'+bw+' solid #000;font-size:'+sigSz+'pt;font-weight:700;'
+    +'padding-top:.4mm;width:'+(20*k).toFixed(0)+'mm;text-align:center;margin-top:.5mm">'
+    +'Principal</div>'
+    +'</div>'
+    +'</div>'
+
+    +'</div>';
+
+  return '<div style="display:flex;flex-direction:column;width:100%;height:100%;box-sizing:border-box;overflow:hidden">'
+    +headerHtml+tableHtml+footHtml+'</div>';
+}
+
+function doPrint(perPage, pages, gapPt){
+  if(!routineRows().length){toast('Add exam dates first','error');return;}
+  perPage = Number(perPage)||4;
+  pages   = Math.max(1, Number(pages)||1);
+  gapPt   = Number(gapPt)||8;
+
+  const cols = colDefs();
+  /* k=1 for multi-cell, k=2 for single full page */
+  const k = perPage===1 ? 2 : 1;
+  const box = buildBoxHTML(k, cols);
+
+  /* Layout config per perPage value */
+  const layouts = {
+    1: { cols:1, rows:1, cellW:'297mm', cellH:'209mm' },
+    2: { cols:2, rows:1, cellW:'148.5mm', cellH:'209mm' },
+    4: { cols:2, rows:2, cellW:'148.5mm', cellH:'104.5mm' },
+    6: { cols:3, rows:2, cellW:'99mm',    cellH:'104.5mm' }
+  };
+  const L = layouts[perPage] || layouts[4];
+
+  let html = '';
+  for(let i=0; i<pages; i++){
+    const cells = Array.from({length:perPage}, ()=>
+      `<div style="box-sizing:border-box;width:${L.cellW};height:${L.cellH};overflow:hidden;` +
+      `padding:${gapPt}pt;background:#fff">` +
+      `<div style="width:100%;height:100%;border:.3mm solid #000;padding:1mm;` +
+      `box-sizing:border-box;overflow:hidden;display:flex;flex-direction:column">${box}</div>` +
+      `</div>`
+    ).join('');
+    html += `<section style="width:297mm;height:209mm;display:grid;` +
+      `grid-template-columns:repeat(${L.cols},${L.cellW});` +
+      `grid-template-rows:repeat(${L.rows},${L.cellH});` +
+      `page-break-after:always;break-after:page;background:#fff;` +
+      `box-sizing:border-box;overflow:hidden">${cells}</section>`;
+  }
+
+  /* Write to printRoot and trigger print */
+  const root = document.getElementById('printRoot');
+  root.innerHTML = html;
+  root.style.display = 'block';
+
+  let ps = document.getElementById('__rtpz');
+  if(!ps){ps=document.createElement('style');ps.id='__rtpz';document.head.appendChild(ps);}
+  ps.textContent = `@page{size:A4 landscape;margin:0}@media print{body>*:not(#printRoot){display:none!important}#printRoot{display:block!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}`;
+
+  const old = document.title;
+  document.title = 'Exam Routine — ' + (data.school.name||'School');
+  setTimeout(()=>{
+    window.print();
+    setTimeout(()=>{ document.title=old; root.style.display=''; }, 800);
+  }, 100);
+}
+
+/* ---- events ---- */
+document.getElementById('rtBody').addEventListener('input',e=>{
+  const inp=e.target;
+  if(inp.dataset.rc){
+    const[date,classId,sectionId]=inp.dataset.rc.split('|');
+    const col={classId,sectionId:sectionId||null};
+    setColSubject(data,col,date,inp.value);
+    renderPreview();
+  } else if(inp.dataset.rh){
+    const h=(data.routine.holidays||[]).find(x=>x.date===inp.dataset.rh);
+    if(h){h.label=inp.value||'HOLIDAY';saveR();}
+  }
+});
+
+function setColSubject(d,col,date,text){
+  text=(text||'').trim();
+  if(!d.exams)d.exams=[];
+  const list=d.exams;
+  if(col.sectionId){
+    const i=list.findIndex(e=>e.classId===col.classId&&e.date===date&&e.sectionId===col.sectionId);
+    if(!text){if(i>=0)list.splice(i,1);}else if(i>=0)list[i].subject=text;else list.push({id:uid('exam'),classId:col.classId,sectionId:col.sectionId,date,subject:text});
+  }else{
+    const i=list.findIndex(e=>e.classId===col.classId&&e.date===date&&!e.sectionId);
+    if(!text){if(i>=0)list.splice(i,1);}else if(i>=0)list[i].subject=text;else list.push({id:uid('exam'),classId:col.classId,date,subject:text});
+  }
+  if(!(d.routine?.dates||[]).includes(date)){if(!d.routine)d.routine={};if(!d.routine.dates)d.routine.dates=[];d.routine.dates.push(date);}
+  saveSuiteData(d);
+}
+
+document.getElementById('rtBody').addEventListener('click',e=>{
+  const b=e.target.closest('[data-rt]');if(!b)return;
+  const a=b.dataset.rt,days=(b.dataset.d||'').split(',').filter(Boolean),R=data.routine;
+  if(a==='hol-on'){days.forEach(d=>{if(!R.holidays.some(h=>h.date===d))R.holidays.push({date:d,label:'HOLIDAY'});});saveR();renderBody();}
+  else if(a==='hol-off'){R.holidays=R.holidays.filter(h=>!days.includes(h.date));days.forEach(d=>{if(!R.dates.includes(d))R.dates.push(d);});saveR();renderBody();}
+  else if(a==='del'){if(!confirm('Delete this row?'))return;data.exams=(data.exams||[]).filter(x=>!days.includes(x.date));R.dates=R.dates.filter(d=>!days.includes(d));R.holidays=R.holidays.filter(h=>!days.includes(h.date));saveR();renderBody();renderPreview();}
+});
+
+document.getElementById('btnAddDates').addEventListener('click',()=>{
+  const f=parseDateText(document.getElementById('rtFrom').value,calMode());
+  const t=parseDateText(document.getElementById('rtTo').value||document.getElementById('rtFrom').value,calMode());
+  if(!f||!t||isoToMs(t)<isoToMs(f)){toast('Enter valid From / To dates','error');return;}
+  const skip=document.getElementById('rtSkipSat').checked;
+  if(!data.routine.dates)data.routine.dates=[];
+  for(let ms=isoToMs(f),c=0;ms<=isoToMs(t)&&c<90;ms+=86400000,c++){
+    const d=msToIso(ms);
+    if(skip&&new Date(ms).getUTCDay()===6)continue;
+    if(!data.routine.dates.includes(d))data.routine.dates.push(d);
+  }
+  saveR();renderBody();renderPreview();
+});
+
+document.getElementById('btnAddHol').addEventListener('click',()=>{
+  const d=parseDateText(document.getElementById('rtHolDate').value,calMode());
+  if(!d){toast('Enter a valid holiday date','error');return;}
+  if(!data.routine.holidays)data.routine.holidays=[];
+  if(!data.routine.holidays.some(h=>h.date===d))data.routine.holidays.push({date:d,label:document.getElementById('rtHolLabel').value.trim()||'HOLIDAY'});
+  saveR();renderBody();renderPreview();
+});
+
+['rtTitle','rtTime'].forEach(id=>{document.getElementById(id).addEventListener('change',e=>{data.routine[id.slice(2).toLowerCase()]=e.target.value;saveR();renderPreview();});});
+document.getElementById('rtTitle').addEventListener('change',e=>{data.routine.title=e.target.value;saveR();renderPreview();});
+document.getElementById('rtTime').addEventListener('change',e=>{data.routine.time=e.target.value;saveR();renderPreview();});
+document.getElementById('rtGap').addEventListener('change',e=>{data.routine.gap=Number(e.target.value)||8;saveR();});
+document.getElementById('rtFootnote')?.addEventListener('change',e=>{data.routine.footnote=e.target.value;saveR();const pv=document.getElementById('rtPreview');if(pv)pv.innerHTML=buildBoxHTML(1,buildColumnDefs(data));});
+document.getElementById('rtFootnote')?.addEventListener('input',e=>{
+  data.routine.footnote=e.target.value;
+  /* Live preview in the footnote preview div */
+  const fpv=document.getElementById('footnotePreview');
+  if(fpv){
+    const lines=(e.target.value||'').split('\n').map(l=>l.trim()).filter(Boolean);
+    fpv.innerHTML=lines.length
+      ? lines.map(l=>'<div style="font-family:inherit,\'Noto Sans Devanagari\',\'Mukta\',sans-serif">'+esc(l)+'</div>').join('')
+      : '<span style="color:#94a3b8;font-size:11px">Footnote preview will appear here\u2026</span>';
+  }
+  /* Live-update the print preview cell */
+  const pv=document.getElementById('rtPreview');if(pv)pv.innerHTML=buildBoxHTML(1,buildColumnDefs(data));
+});
+document.getElementById('rtAbbr').addEventListener('change',e=>{
+  const map={};e.target.value.split(/\r?\n/).forEach(l=>{const i=l.indexOf('=');if(i>0){const k=abKey(l.slice(0,i)),v=l.slice(i+1).trim();if(k&&v)map[k]=v;}});
+  data.routine.abbr=map;saveR();renderPreview();
+});
+document.getElementById('btnAbbrReset').addEventListener('click',()=>{data.routine.abbr={};saveR();loadFields();renderPreview();});
+
+document.getElementById('rtSign').addEventListener('change',e=>{
+  const f=e.target.files?.[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>{const img=new Image();img.onload=()=>{
+    const sc=Math.min(1,520/img.width),cv=document.createElement('canvas');
+    cv.width=Math.round(img.width*sc);cv.height=Math.round(img.height*sc);
+    const cx=cv.getContext('2d');cx.fillStyle='#fff';cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);
+    data.routine.sign=cv.toDataURL('image/png');saveR();updateSignPreview();renderPreview();toast('Signature saved');
+  };img.src=String(r.result);};r.readAsDataURL(f);
+});
+document.getElementById('btnClearSign').addEventListener('click',()=>{data.routine.sign='';saveR();updateSignPreview();renderPreview();});
+
+document.getElementById('btnPrintRt')?.addEventListener('click',()=>{
+  doPrint(
+    Number(document.getElementById('rtPerPage')?.value)||4,
+    Number(document.getElementById('rtPages')?.value)||1,
+    Number(document.getElementById('rtGap')?.value)||8
+  );
+});
+
+/* Auto-generate */
+document.getElementById('btnAutoGen').addEventListener('click',()=>{
+  const cols=colDefs();
+  if(!cols.length){toast('Add classes/sections first in Students tool','error');return;}
+  const examDates=(data.routine?.dates||[]).filter(d=>!(data.routine?.holidays||[]).some(h=>h.date===d)).sort();
+  if(!examDates.length){toast('Add exam dates first','error');return;}
+  const colSeed={};
+  cols.forEach(col=>{
+    const key=col.classId+'|'+(col.sectionId||'');
+    colSeed[key]=[...new Set((data.exams||[]).filter(e=>col.sectionId?e.classId===col.classId&&e.sectionId===col.sectionId:e.classId===col.classId&&!e.sectionId).map(e=>e.subject).filter(Boolean))];
+  });
+  openModal({
+    title:'Auto-generate routine',
+    sub:'Enter subjects hardest first. Rules applied: hard days at start/after holiday, max repeat per week.',
+    body:`<div class="form-grid" style="margin-bottom:14px">
+      <div class="field"><label>Hard-subject days (start + after holiday)</label><input type="number" id="agHard" value="2" min="1" max="10"></div>
+      <div class="field"><label>Max same-subject repeats per 7 days</label><input type="number" id="agRepeat" value="2" min="1" max="10"></div>
+    </div>
+    <div id="agCols">${cols.map(col=>{const key=col.classId+'|'+(col.sectionId||'');return`<div class="field"><label>Subjects for <b>${esc(col.label)}</b> (hardest first, one per line)</label><textarea id="agSub_${esc(col.classId)}_${esc(col.sectionId||'g')}" spellcheck="false" style="min-height:70px;font-family:monospace">${esc((colSeed[key]||[]).join('\n'))}</textarea></div>`;}).join('')}</div>`,
+    footer:`<button class="btn" id="agCancel">Cancel</button><button class="btn primary" id="agGo">Generate &amp; apply</button>`,
+  });
+  document.getElementById('agCancel').addEventListener('click',closeModal);
+  document.getElementById('agGo').addEventListener('click',()=>{
+    const hard=Math.max(1,Number(document.getElementById('agHard').value)||2);
+    const maxR=Math.max(1,Number(document.getElementById('agRepeat').value)||2);
+    const holSet=new Set((data.routine?.holidays||[]).map(h=>h.date));
+    cols.forEach(col=>{
+      const taId='agSub_'+col.classId+'_'+(col.sectionId||'g');
+      const subs=(document.getElementById(taId)?.value||'').split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+      if(!subs.length)return;
+      const wlog=[];
+      examDates.forEach((date,di)=>{
+        const prev=examDates[di-1],afterH=prev&&holSet.has(prev),isHard=di<hard||afterH;
+        const w7=wlog.slice(-7),counts={};w7.forEach(s=>{counts[s]=(counts[s]||0)+1;});
+        let chosen;
+        if(isHard)chosen=subs.find(s=>(counts[s]||0)<maxR)||subs[di%subs.length];
+        else{const pool=[...subs].sort((a,b)=>(counts[a]||0)-(counts[b]||0));chosen=pool.find(s=>(counts[s]||0)<maxR)||pool[0];}
+        wlog.push(chosen);setColSubject(data,col,date,chosen);
+      });
+    });
+    closeModal();renderHead();renderBody();renderPreview();toast('Routine generated');
+  });
+});
+
+/* Modal */
+let activeModal=null;
+function openModal({title,sub,body,footer}){
+  closeModal();
+  const root=document.getElementById('modalRoot');
+  root.innerHTML=`<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal wide"><div class="modal-head"><div><h2>${esc(title)}</h2>${sub?`<p>${esc(sub)}</p>`:''}</div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">${body}</div>${footer?`<div class="modal-foot">${footer}</div>`:''}</div></div>`;
+  activeModal=root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click',closeModal);
+  document.getElementById('mBg').addEventListener('mousedown',e=>{if(e.target.id==='mBg')closeModal();});
+  document.addEventListener('keydown',mEsc);
+}
+function mEsc(e){if(e.key==='Escape')closeModal();}
+function closeModal(){if(!activeModal)return;activeModal=null;document.getElementById('modalRoot').innerHTML='';document.removeEventListener('keydown',mEsc);}
+
+init();
+</script>
+</body>
+</html>

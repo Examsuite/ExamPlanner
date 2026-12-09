@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Copy Distribution Forms — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm">
+    <h1>Copy Distribution</h1><p>Sign in to continue</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" autocomplete="current-password" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#64748b,#475569)">📝</div>
+      <div>
+        <div class="tool-brand-name">Copy Distribution Forms</div>
+        <div class="tool-brand-sub">Answer copy tally</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()" title="Toggle dark/light">☾</button>
+      <a href="index.html" class="btn secondary">← Dashboard</a>
+      <button class="btn" id="btnPrintAll">Print all dates</button>
+      <button class="btn primary" id="btnPrintDate">Print this date</button>
+    </div>
+  </div></div>
+
+  <main>
+    <div class="page-head">
+      <div>
+        <h1>Copy distribution forms</h1>
+        <p>Record copies counted per section, then assign teachers. Print blank or filled distribution forms.</p>
+      </div>
+    </div>
+    <div id="warnings"></div>
+    <div class="daychips" id="datePicker"></div>
+    <div id="mainView"></div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<div id="printRoot" style="display:none"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data, session, curDate = null;
+
+/* ---- auth ---- */
+function init() {
+  data = getSuiteData();
+  initTheme();
+  const sess = getSession();
+  const allowed = sess && (
+    sess.role === 'admin' || sess.role === 'copies' ||
+    (Array.isArray(sess.roles) && (sess.roles.includes('admin') || sess.roles.includes('copies')))
+  );
+  if (allowed) {
+    session = sess;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else {
+    document.getElementById('loginGate').style.display = 'grid';
+  }
+}
+
+document.getElementById('loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = document.getElementById('lgU').value.trim().toLowerCase();
+  const p = document.getElementById('lgP').value;
+  const user = data.users.find(x => x.username.toLowerCase() === u);
+  const ok = user && hashPassword(u, p) === user.passwordHash && (
+    user.role === 'admin' || user.role === 'copies' ||
+    (Array.isArray(user.roles) && (user.roles.includes('admin') || user.roles.includes('copies')))
+  );
+  if (ok) {
+    setSession({...user, roles: user.roles || [user.role]});
+    session = user;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else {
+    document.getElementById('lgErr').textContent = 'Wrong credentials or insufficient access.';
+    document.getElementById('lgP').value = '';
+  }
+});
+
+function showApp() {
+  document.getElementById('app').hidden = false;
+  initProjectWidget(() => data, newData => { data = newData; render(); });
+  render();
+}
+
+/* ---- helpers ---- */
+function cpFor(date) {
+  if (!data.copyLog) data.copyLog = {};
+  if (!data.copyLog[date]) data.copyLog[date] = { counted: {}, dist: {} };
+  return data.copyLog[date];
+}
+
+function presentTotal(date, secId) {
+  let n = 0, any = false;
+  Object.values((data.dayLog || {})[date]?.rooms || {}).forEach(rm => {
+    const v = rm?.[secId];
+    if (v !== undefined && v !== null && v !== '') { n += Number(v) || 0; any = true; }
+  });
+  return any ? n : null;
+}
+
+/* ---- render top level ---- */
+function render() {
+  const dates = allExamDates(data);
+  if (!dates.length) {
+    document.getElementById('warnings').innerHTML =
+      '<div class="notice info">ℹ️ No exam dates yet. Add dates in the Routine tool first.</div>';
+    document.getElementById('mainView').innerHTML = '';
+    document.getElementById('datePicker').innerHTML = '';
+    return;
+  }
+  document.getElementById('warnings').innerHTML = '';
+  if (!curDate || !dates.includes(curDate)) curDate = dates[0];
+
+  document.getElementById('datePicker').innerHTML = dates.map(d =>
+    '<button class="daychip ' + (d === curDate ? 'active' : '') + '" data-dp="' + esc(d) + '">'
+    + esc(fmtDM(d)) + ' · ' + esc(weekdayOf(d)) + '</button>'
+  ).join('');
+
+  document.getElementById('datePicker').querySelectorAll('[data-dp]').forEach(btn =>
+    btn.addEventListener('click', () => { curDate = btn.dataset.dp; render(); })
+  );
+
+  renderDateView();
+}
+
+/* ---- renderDateView ---- */
+function renderDateView() {
+  const secs   = sectionsOnDate(data, curDate);
+  const cp     = cpFor(curDate);
+  const classes = data.classes.filter(c => secs.some(s => s.classId === c.id));
+
+  if (!secs.length) {
+    document.getElementById('mainView').innerHTML =
+      '<div class="notice info">ℹ️ No sections have exams on ' + esc(fmtDate(curDate)) + '.</div>';
+    return;
+  }
+
+  /* 1. Copy tally per section */
+  let countRows = '';
+  secs.forEach(sec => {
+    const exp     = presentTotal(curDate, sec.id);
+    const counted = cp.counted?.[sec.id];
+    let tally = '—';
+    if (counted !== undefined && counted !== '') {
+      if (exp === null)              tally = '<span class="chip warn">No room count</span>';
+      else if (Number(counted)===exp) tally = '<span class="chip ok">✔ Matches</span>';
+      else if (Number(counted)<exp)  tally = '<span class="chip bad">Short '+(exp-Number(counted))+'</span>';
+      else                           tally = '<span class="chip bad">Excess '+(Number(counted)-exp)+'</span>';
+    }
+    countRows +=
+      '<tr>'
+      + '<td style="font-weight:700">' + esc(classLabel(data, sec.classId)) + '-' + esc(sec.name) + '</td>'
+      + '<td>' + esc(subjectFor(data, sec.classId, curDate) || '—') + '</td>'
+      + '<td style="text-align:center">' + (exp === null ? '—' : exp) + '</td>'
+      + '<td><input type="number" min="0" value="' + (counted ?? '') + '" data-cnt="' + esc(sec.id) + '" '
+      + 'style="width:80px;height:32px;padding:4px 8px;border:1px solid #d1d5db;border-radius:7px;font-size:12px;text-align:center"></td>'
+      + '<td>' + tally + '</td>'
+      + '</tr>';
+  });
+
+  /* 2. Distribution table per section */
+  const tListOpts = (data.teachers || []).map(t => '<option value="' + esc(t.name) + '">').join('');
+  let distHtml = '';
+
+  classes.forEach(cls => {
+    const clsSecs = secs.filter(s => s.classId === cls.id);
+    if (!clsSecs.length) return;
+
+    let secRows = '';
+    clsSecs.forEach((sec, si) => {
+      const expCount   = presentTotal(curDate, sec.id);
+      const countedVal = cp.counted?.[sec.id];
+      const defCopies  = countedVal !== undefined ? Number(countedVal) : (expCount !== null ? expCount : 0);
+
+      /* Ensure cp.dist[cls.id][rowIdx] exists */
+      if (!cp.dist)           cp.dist = {};
+      if (!cp.dist[cls.id])   cp.dist[cls.id] = [];
+      let rowIdx = cp.dist[cls.id].findIndex(r => r.sectionId === sec.id || r.sectionName === sec.name);
+      if (rowIdx < 0) {
+        cp.dist[cls.id].push({
+          sectionId:   sec.id,
+          sectionName: sec.name,
+          teacher:     '',
+          subject:     subjectFor(data, cls.id, curDate),
+          count:       defCopies
+        });
+        rowIdx = cp.dist[cls.id].length - 1;
+        saveSuiteData(data);
+      }
+      const row  = cp.dist[cls.id][rowIdx];
+      const iStr = String(rowIdx);
+
+      secRows +=
+        '<tr>'
+        + '<td style="font-weight:700;white-space:nowrap">' + esc(cls.name) + '-' + esc(sec.name) + '</td>'
+        + '<td><input type="text" list="tlDist" value="' + esc(row.teacher || '') + '"'
+        +   ' data-d="' + esc(cls.id) + '|' + iStr + '|teacher"'
+        +   ' data-secid="' + esc(sec.id) + '"'
+        +   ' style="height:32px;padding:4px 8px;border:1px solid #d1d5db;border-radius:7px;font-size:12px;width:100%"></td>'
+        + '<td><input type="text" value="' + esc(row.subject || subjectFor(data, cls.id, curDate)) + '"'
+        +   ' data-d="' + esc(cls.id) + '|' + iStr + '|subject"'
+        +   ' style="height:32px;padding:4px 8px;border:1px solid #d1d5db;border-radius:7px;font-size:12px;width:100%"></td>'
+        + '<td style="text-align:center;color:#64748b;font-size:12.5px;width:65px">'
+        +   (expCount !== null ? String(expCount) : '—') + '</td>'
+        + '<td><input type="number" min="0" value="' + esc(row.count ?? '') + '"'
+        +   ' data-d="' + esc(cls.id) + '|' + iStr + '|count"'
+        +   ' data-secid="' + esc(sec.id) + '"'
+        +   ' style="width:75px;height:32px;padding:4px 8px;border:1px solid #d1d5db;border-radius:7px;font-size:12px;text-align:center"></td>'
+        + '</tr>';
+    });
+
+    distHtml +=
+      '<div class="panel" style="margin-bottom:12px">'
+      + '<div class="panel-head"><div>'
+      +   '<h2>Class ' + esc(cls.name) + ' — ' + esc(subjectFor(data, cls.id, curDate) || '—') + '</h2>'
+      +   '<p>One row per section · teacher receives that section copies</p>'
+      + '</div></div>'
+      + '<div class="table-wrap"><table>'
+      +   '<thead><tr>'
+      +     '<th style="width:65px">Section</th>'
+      +     '<th>Teacher name</th>'
+      +     '<th>Subject</th>'
+      +     '<th style="width:65px;text-align:center">Present</th>'
+      +     '<th style="width:80px;text-align:center">Copies</th>'
+      +   '</tr></thead>'
+      +   '<tbody>' + secRows + '</tbody>'
+      + '</table>'
+      + '<datalist id="tlDist">' + tListOpts + '</datalist>'
+      + '</div></div>';
+  });
+
+  /* ---- Set innerHTML (pure string, no backticks) ---- */
+  document.getElementById('mainView').innerHTML =
+    '<div class="panel" style="margin-bottom:16px">'
+    + '<div class="panel-head">'
+    +   '<h2>Answer copy tally per section · ' + esc(fmtDate(curDate)) + '</h2>'
+    +   '<button class="btn small" id="btnFillPresent">Fill from room counts</button>'
+    + '</div>'
+    + '<div class="table-wrap"><table>'
+    +   '<thead><tr>'
+    +     '<th>Section</th><th>Subject</th>'
+    +     '<th style="text-align:center">Present</th>'
+    +     '<th style="text-align:center">Copies counted</th>'
+    +     '<th>Tally</th>'
+    +   '</tr></thead>'
+    +   '<tbody>' + (countRows || '<tr><td colspan="5" style="padding:16px;text-align:center;color:#94a3b8">No sections have exams on this date.</td></tr>') + '</tbody>'
+    + '</table></div></div>'
+    + '<h2 style="margin-bottom:12px;font-size:15px;font-weight:750">Copy distribution to teachers</h2>'
+    + (distHtml || '<p class="muted">No classes have exams on this date.</p>');
+
+  /* ---- Wire events ---- */
+
+  /* Copy count inputs */
+  document.getElementById('mainView').querySelectorAll('[data-cnt]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      if (!cp.counted) cp.counted = {};
+      if (inp.value === '') delete cp.counted[inp.dataset.cnt];
+      else cp.counted[inp.dataset.cnt] = Math.max(0, Math.round(Number(inp.value)) || 0);
+      saveSuiteData(data);
+      renderDateView();
+    });
+  });
+
+  /* Fill from room counts */
+  document.getElementById('btnFillPresent')?.addEventListener('click', () => {
+    secs.forEach(sec => {
+      const exp = presentTotal(curDate, sec.id);
+      if (exp !== null) {
+        if (!cp.counted) cp.counted = {};
+        cp.counted[sec.id] = exp;
+      }
+    });
+    saveSuiteData(data);
+    renderDateView();
+    toast('Filled from room counts');
+  });
+
+  /* Distribution inputs */
+  document.getElementById('mainView').querySelectorAll('[data-d]').forEach(inp => {
+    inp.addEventListener('change', () => {
+      const parts = inp.dataset.d.split('|');
+      const cid = parts[0], iStr = parts[1], field = parts[2];
+      const secId = inp.dataset.secid || '';
+      if (!cp.dist)           cp.dist = {};
+      if (!cp.dist[cid])      cp.dist[cid] = [];
+      let row = cp.dist[cid][Number(iStr)];
+      if (!row) {
+        row = { sectionId: secId, sectionName: '', teacher: '', subject: '', count: 0 };
+        cp.dist[cid][Number(iStr)] = row;
+      }
+      row[field] = field === 'count'
+        ? Math.max(0, Math.round(Number(inp.value)) || 0)
+        : inp.value;
+      if (secId && !row.sectionId) row.sectionId = secId;
+      saveSuiteData(data);
+    });
+  });
+}
+
+/* ---- Print ---- */
+function distPrintHTML(date, blank, selectedSecIds) {
+  const secs    = sectionsOnDate(data, date);
+  const classes = data.classes.filter(c => secs.some(s => s.classId === c.id));
+  const cp      = cpFor(date);
+  const logo    = data.school.logo;
+
+  /* Build section-wise rows */
+  const rows = [];
+  classes.forEach(cls => {
+    secs.filter(s => s.classId === cls.id && (!selectedSecIds || selectedSecIds.has(s.id))).forEach(sec => {
+      const expCount  = blank ? '' : (presentTotal(date, sec.id) ?? '');
+      const distRow   = (cp.dist?.[cls.id] || []).find(r => r.sectionId === sec.id || r.sectionName === sec.name);
+      rows.push({
+        teacher: blank ? '' : (distRow?.teacher || ''),
+        subject: distRow?.subject || subjectFor(data, cls.id, date),
+        cls:     cls.name,
+        section: sec.name,
+        count:   blank ? '' : (distRow?.count ?? expCount)
+      });
+    });
+  });
+
+  const total = blank ? '' : rows.reduce((n, r) => n + (Number(r.count) || 0), 0);
+
+  const bodyRows = rows.map((r, i) =>
+    '<tr>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm;text-align:center">' + (i+1) + '</td>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm;height:11mm">' + (blank ? '' : esc(r.teacher)) + '</td>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm">' + esc(r.subject) + '</td>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm;text-align:center">' + esc(r.cls) + '</td>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm;text-align:center">' + esc(r.section) + '</td>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm;text-align:center">' + (blank ? '' : esc(r.count)) + '</td>'
+    + '<td style="border:.5mm solid #000;padding:1.5mm 2mm;height:11mm"></td>'
+    + '</tr>'
+  ).join('');
+
+  return '<div style="width:210mm;height:296mm;padding:12mm;box-sizing:border-box;'
+    + 'font-family:Arial,sans-serif;font-size:10pt;color:#000;'
+    + 'page-break-after:always;break-after:page;overflow:hidden">'
+
+    /* School header */
+    + '<table style="width:100%;border-collapse:collapse;margin-bottom:4mm">'
+    +   '<tr>'
+    +   (logo ? '<td style="width:16mm;text-align:center;vertical-align:middle;padding-right:3mm">'
+              + '<img src="' + logo + '" style="max-height:14mm;max-width:14mm;object-fit:contain"></td>' : '')
+    +   '<td>'
+    +     '<div style="font-size:14pt;font-weight:900;line-height:1.1">' + esc(data.school.name || 'School') + '</div>'
+    +     '<div style="font-size:8.5pt;margin-top:.5mm">' + esc(data.school.address || '') + '</div>'
+    +     '<div style="font-size:8.5pt">' + esc(data.school.examTitle || '') + '</div>'
+    +   '</td>'
+    +   '</tr>'
+    + '</table>'
+
+    /* Title row */
+    + '<table style="width:100%;border-collapse:collapse;margin-bottom:4mm">'
+    +   '<tr>'
+    +     '<td style="border:.6mm solid #000;font-size:13pt;font-weight:900;padding:1.5mm 2mm">Answer Copy Distribution</td>'
+    +     '<td style="border:.6mm solid #000;font-size:11pt;padding:1.5mm 2mm">Date: ' + esc(fmtDate(date)) + ' (' + esc(weekdayOf(date)) + ')</td>'
+    +   '</tr>'
+    + '</table>'
+
+    /* Distribution table */
+    + '<table style="width:100%;border-collapse:collapse;table-layout:fixed">'
+    +   '<colgroup>'
+    +     '<col style="width:6%"><col style="width:28%"><col style="width:17%">'
+    +     '<col style="width:8%"><col style="width:9%"><col style="width:11%"><col style="width:21%">'
+    +   '</colgroup>'
+    +   '<thead><tr>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt">S.N</th>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt">Teacher\'s Name</th>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt">Subject</th>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt">Class</th>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt">Section</th>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt;text-align:center">Copies</th>'
+    +     '<th style="border:.5mm solid #000;padding:1.5mm;background:#f8fafc;font-size:9pt">Signature</th>'
+    +   '</tr></thead>'
+    +   '<tbody>'
+    +     bodyRows
+    +     '<tr>'
+    +       '<td colspan="5" style="border:.5mm solid #000;padding:1.5mm 2mm;text-align:center;font-weight:900;font-size:11pt">Total</td>'
+    +       '<td style="border:.5mm solid #000;padding:1.5mm 2mm;text-align:center;font-weight:900;font-size:11pt">' + total + '</td>'
+    +       '<td style="border:.5mm solid #000"></td>'
+    +     '</tr>'
+    +   '</tbody>'
+    + '</table>'
+
+    /* Signatures */
+    + '<div style="margin-top:8mm;display:flex;justify-content:space-between;font-size:10pt">'
+    +   '<div style="border-top:.4mm solid #000;width:58mm;padding-top:2mm;text-align:center">Prepared by</div>'
+    +   '<div style="border-top:.4mm solid #000;width:58mm;padding-top:2mm;text-align:center">Verified by</div>'
+    +   '<div style="border-top:.4mm solid #000;width:58mm;padding-top:2mm;text-align:center">Principal</div>'
+    + '</div>'
+    + '<div style="font-size:7pt;text-align:right;margin-top:4mm;color:#667085">© Devkota Sir · ExamSuite</div>'
+    + '</div>';
+}
+
+function doPrintDist(date, blank, selectedSecIds) {
+  const html = distPrintHTML(date, blank, selectedSecIds);
+  const root = document.getElementById('printRoot');
+  root.innerHTML = html;
+  root.style.display = 'block';
+  let ps = document.getElementById('__cpz');
+  if (!ps) { ps = document.createElement('style'); ps.id = '__cpz'; document.head.appendChild(ps); }
+  ps.textContent = '@page{size:A4 portrait;margin:0}'
+    + '@media print{body>*:not(#printRoot){display:none!important}'
+    + '#printRoot{display:block!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}}';
+  const old = document.title;
+  document.title = 'Copy Distribution — ' + fmtDate(date);
+  setTimeout(() => {
+    window.print();
+    setTimeout(() => { document.title = old; root.style.display = ''; }, 800);
+  }, 100);
+}
+
+/* ---- Print buttons ---- */
+document.getElementById('btnPrintDate').addEventListener('click', () => {
+  if (!curDate) { toast('Select a date first', 'error'); return; }
+
+  /* Build section checkboxes for this date */
+  const dateSecs = sectionsOnDate(data, curDate);
+  const secCheckboxes = dateSecs.map(sec =>
+    '<label style="display:flex;align-items:center;gap:7px;cursor:pointer;padding:4px 0;font-size:12.5px">' +
+    '<input type="checkbox" class="cpSecPick" value="' + esc(sec.id) + '" checked ' +
+    'style="width:14px;height:14px;cursor:pointer;accent-color:#2563eb">' +
+    '<span><b>' + esc(classLabel(data, sec.classId)) + '-' + esc(sec.name) + '</b>' +
+    ' <span style="color:#94a3b8;font-size:11px">(' + sec.students.length + ' students)</span></span>' +
+    '</label>'
+  ).join('');
+
+  openModal({
+    title: 'Print copy distribution — ' + esc(fmtDate(curDate)),
+    body:
+      '<div class="notice info" style="margin-bottom:12px">ℹ️ Choose sections and format.</div>' +
+
+      /* Section selector */
+      (dateSecs.length
+        ? '<div class="field" style="margin-bottom:14px">' +
+          '<label style="font-size:11.5px;font-weight:700;color:#374151;display:block;margin-bottom:6px">Sections to include:</label>' +
+          '<div style="display:flex;flex-direction:column;gap:3px;max-height:200px;overflow:auto">' +
+          secCheckboxes + '</div>' +
+          '<div style="display:flex;gap:7px;margin-top:7px">' +
+          '<button type="button" class="btn small" id="cpSecAll">Select all</button>' +
+          '<button type="button" class="btn small" id="cpSecNone">Deselect all</button>' +
+          '</div></div>'
+        : '') +
+
+      /* Format choice */
+      '<div style="display:flex;flex-direction:column;gap:8px">' +
+      '<button class="btn" id="cpBlank" style="height:44px;text-align:left;padding:0 16px">📋 Blank form (teacher fills manually)</button>' +
+      '<button class="btn primary" id="cpFilled" style="height:44px;text-align:left;padding:0 16px">📝 Filled form (with entered data)</button>' +
+      '</div>',
+    footer: '<button class="btn" id="cpCancel">Cancel</button>'
+  });
+
+  document.getElementById('cpCancel')?.addEventListener('click', closeModal);
+  document.getElementById('cpSecAll')?.addEventListener('click', () => {
+    document.querySelectorAll('.cpSecPick').forEach(cb => { cb.checked = true; });
+  });
+  document.getElementById('cpSecNone')?.addEventListener('click', () => {
+    document.querySelectorAll('.cpSecPick').forEach(cb => { cb.checked = false; });
+  });
+
+  const getSelectedSecIds = () => new Set(
+    Array.from(document.querySelectorAll('.cpSecPick:checked')).map(cb => cb.value)
+  );
+
+  document.getElementById('cpBlank')?.addEventListener('click', () => {
+    const sel = getSelectedSecIds();
+    if (!sel.size) { toast('Select at least one section', 'error'); return; }
+    closeModal(); doPrintDist(curDate, true, sel);
+  });
+  document.getElementById('cpFilled')?.addEventListener('click', () => {
+    const sel = getSelectedSecIds();
+    if (!sel.size) { toast('Select at least one section', 'error'); return; }
+    closeModal(); doPrintDist(curDate, false, sel);
+  });
+});
+
+document.getElementById('btnPrintAll').addEventListener('click', () => {
+  const dates = allExamDates(data);
+  if (!dates.length) { toast('No exam dates', 'error'); return; }
+  /* Print all dates one by one */
+  let idx = 0;
+  const printNext = () => {
+    if (idx >= dates.length) return;
+    doPrintDist(dates[idx++], false);
+  };
+  printNext();
+});
+
+/* ---- Modal ---- */
+let activeModal = null;
+function openModal({ title, body, footer }) {
+  closeModal();
+  const root = document.getElementById('modalRoot');
+  root.innerHTML =
+    '<div class="modal-bg" id="mBg" style="z-index:200">'
+    + '<div class="modal"><div class="modal-head">'
+    + '<div><h2>' + esc(title) + '</h2></div>'
+    + '<button class="modal-close" id="mClose">\xd7</button>'
+    + '</div><div class="modal-body">' + body + '</div>'
+    + (footer ? '<div class="modal-foot">' + footer + '</div>' : '')
+    + '</div></div>';
+  activeModal = root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mBg').addEventListener('mousedown', e => { if (e.target.id === 'mBg') closeModal(); });
+  document.addEventListener('keydown', mEsc);
+}
+function mEsc(e) { if (e.key === 'Escape') closeModal(); }
+function closeModal() {
+  if (!activeModal) return;
+  activeModal = null;
+  document.getElementById('modalRoot').innerHTML = '';
+  document.removeEventListener('keydown', mEsc);
+}
+
+init();
+</script>
+</body>
+</html>

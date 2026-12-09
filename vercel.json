@@ -1,0 +1,43 @@
+{
+  "version": 2,
+  "name": "examsuite",
+  "builds": [
+    { "src": "**/*.html", "use": "@vercel/static" },
+    { "src": "**/*.js",   "use": "@vercel/static" },
+    { "src": "**/*.css",  "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/",           "dest": "/index.html" },
+    { "src": "/routine",    "dest": "/routine.html" },
+    { "src": "/students",   "dest": "/students.html" },
+    { "src": "/rooms",      "dest": "/rooms.html" },
+    { "src": "/seating",    "dest": "/seating.html" },
+    { "src": "/attendance", "dest": "/attendance.html" },
+    { "src": "/invig",      "dest": "/invig.html" },
+    { "src": "/copies",     "dest": "/copies.html" },
+    { "src": "/questions",  "dest": "/questions.html" },
+    { "src": "/(.*)",       "dest": "/$1" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options",        "value": "SAMEORIGIN" },
+        { "key": "Cache-Control",          "value": "public, max-age=0, must-revalidate" }
+      ]
+    },
+    {
+      "source": "/shared.js",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400" }
+      ]
+    },
+    {
+      "source": "/tool.css",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=86400" }
+      ]
+    }
+  ]
+}
