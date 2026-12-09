@@ -149,6 +149,43 @@ input[type=file]{color:#94a3b8;font-size:12px}
     <div class="tools-grid" id="toolsGrid"></div>
 
     <div class="section-head">Admin</div>
+
+    <!-- ============================================================
+         FIREBASE / REALTIME SETTINGS
+         ============================================================ -->
+    <div class="admin-panel" style="margin-bottom:16px" id="firebasePanel">
+      <div class="admin-panel-head">
+        <h2>🔥 Firebase — Real-time &amp; Cloud Storage</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="fbStatus" style="font-size:11.5px;padding:3px 10px;border-radius:999px;font-weight:700"></span>
+          <button class="btn" id="btnFirebaseSetup">Configure Firebase</button>
+          <button class="btn" id="btnFirebaseTest" style="display:none">Test connection</button>
+        </div>
+      </div>
+      <div id="fbSummary" style="padding:12px 20px;font-size:12.5px;color:#94a3b8">
+        Not configured. Click <b>Configure Firebase</b> to enable real-time notifications, QR login, and cloud file sharing.
+      </div>
+    </div>
+
+    <!-- ============================================================
+         CLOUDINARY SETTINGS
+         ============================================================ -->
+    <div class="admin-panel" style="margin-bottom:16px" id="cloudinaryPanel">
+      <div class="admin-panel-head">
+        <h2>☁️ Cloudinary — Image &amp; File Storage</h2>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="cdnStatus" style="font-size:11.5px;padding:3px 10px;border-radius:999px;font-weight:700"></span>
+          <button class="btn" id="btnCloudinarySetup">Configure Cloudinary</button>
+        </div>
+      </div>
+      <div id="cdnSummary" style="padding:12px 20px;font-size:12.5px;color:#94a3b8">
+        Not configured. Used for uploading question papers, corrected images and school logo to the cloud.
+      </div>
+    </div>
+
+    <!-- ============================================================
+         USER ACCOUNTS
+         ============================================================ -->
     <div class="admin-panel">
       <div class="admin-panel-head">
         <h2>User accounts</h2>
@@ -182,6 +219,7 @@ const TOOLS = [
   { id:'invig',     name:'Invigilator Duty Planner',  icon:'👨‍🏫', desc:'Add teachers, auto-assign room duties rotating fairly, adjust per day, print duty sheets and overall chart.',           color:['#ec4899','#be185d'], file:'invig.html',    roles:['admin','invig'] },
   { id:'attendance',name:'Attendance & Copy Tally',   icon:'✅', desc:'Room attendance sheets per block, mark absents, record present counts, tally answer copies per section.',                 color:['#06b6d4','#0284c7'], file:'attendance.html',roles:['admin','attendance'] },
   { id:'questions', name:'Question Paper Tracker',    icon:'📋', desc:'Upload/track question papers per class, section, and date. Separate G and T submissions. Print status and reminders.',  color:['#f97316','#c2410c'], file:'questions.html', roles:['admin','questions'] },
+  { id:'notifications', name:'Notification Center',  icon:'🔔', desc:'Real-time alerts from invigilators. Coordinators and runners see urgent requests with sound notifications.',  color:['#ef4444','#b91c1c'], file:'notifications.html', roles:['admin','invig'] },
   { id:'copies',    name:'Copy Distribution Forms',   icon:'📝', desc:'Fill copy distribution records, print signed distribution forms for each exam date, section-wise tally.',                color:['#64748b','#475569'], file:'copies.html',   roles:['admin','copies'] },
 ];
 
@@ -189,6 +227,12 @@ const ROLE_LABELS = { admin:'Admin', routine:'Routine', rooms:'Rooms', students:
 const ALL_ROLES = Object.keys(ROLE_LABELS);
 
 let data, session;
+
+/* Load Firebase from shared config on page load */
+setTimeout(() => {
+  const fbCfg = getFirebaseCfg();
+  if (fbCfg && fbCfg.apiKey) initFirebase(fbCfg);
+}, 500);
 
 function init(){
   if(typeof initTheme==='function')initTheme();
@@ -254,15 +298,7 @@ document.getElementById('loginForm').addEventListener('submit', e=>{
   }
 });
 
-function showApp(){
-  document.getElementById('loginWrap').style.display='none';
-  document.getElementById('appShell').hidden=false;
-  session = getSession();
-  renderBanner();
-  renderStats();
-  renderTools();
-  renderUsers();
-}
+
 
 document.getElementById('btnLogout').addEventListener('click',()=>{
   clearSession();
@@ -658,6 +694,311 @@ function closeModal(){
   if(!activeModal)return;activeModal=null;
   document.getElementById('modalRoot').innerHTML='';
   document.removeEventListener('keydown',escModal);
+}
+
+/* ================================================================
+   FIREBASE CONFIGURATION & REAL-TIME SERVICES
+   ================================================================ */
+
+function getFirebaseCfg() {
+  return (getSuiteData().firebase) || {};
+}
+
+function saveFirebaseCfg(cfg) {
+  const d = getSuiteData();
+  d.firebase = cfg;
+  saveSuiteData(d);
+}
+
+function renderFirebaseStatus() {
+  const cfg = getFirebaseCfg();
+  const status = document.getElementById('fbStatus');
+  const summary = document.getElementById('fbSummary');
+  const testBtn = document.getElementById('btnFirebaseTest');
+  if (cfg.apiKey && cfg.projectId) {
+    status.textContent = '✓ Connected';
+    status.style.background = 'rgba(74,222,128,.2)';
+    status.style.color = '#4ade80';
+    if (testBtn) testBtn.style.display = '';
+    summary.innerHTML =
+      '<span style="color:#cbd5e1">Project: <b style="color:#f1f5f9">' + esc(cfg.projectId) + '</b>'
+      + ' &nbsp;·&nbsp; Database: <b style="color:#f1f5f9">' + (cfg.databaseURL || 'Realtime DB') + '</b>'
+      + ' &nbsp;·&nbsp; <span style="color:#4ade80">Real-time features enabled</span></span>';
+  } else {
+    status.textContent = '○ Not configured';
+    status.style.background = 'rgba(148,163,184,.15)';
+    status.style.color = '#94a3b8';
+    if (testBtn) testBtn.style.display = 'none';
+    summary.innerHTML = 'Not configured. Click <b>Configure Firebase</b> to enable real-time notifications, QR login, and cloud file sharing.';
+  }
+}
+
+function renderCloudinaryStatus() {
+  const d = getSuiteData();
+  const cfg = d.cloudinary || {};
+  const status = document.getElementById('cdnStatus');
+  const summary = document.getElementById('cdnSummary');
+  if (cfg.cloudName && cfg.uploadPreset) {
+    status.textContent = '✓ Connected';
+    status.style.background = 'rgba(74,222,128,.2)';
+    status.style.color = '#4ade80';
+    summary.innerHTML = '<span style="color:#cbd5e1">Cloud name: <b style="color:#f1f5f9">' + esc(cfg.cloudName) + '</b>'
+      + ' &nbsp;·&nbsp; Preset: <b style="color:#f1f5f9">' + esc(cfg.uploadPreset) + '</b>'
+      + ' &nbsp;·&nbsp; <span style="color:#4ade80">File uploads enabled</span></span>';
+  } else {
+    status.textContent = '○ Not configured';
+    status.style.background = 'rgba(148,163,184,.15)';
+    status.style.color = '#94a3b8';
+    summary.innerHTML = 'Not configured. Used for uploading question papers, corrected images and school logo to the cloud.';
+  }
+}
+
+document.getElementById('btnFirebaseSetup').addEventListener('click', () => {
+  const cfg = getFirebaseCfg();
+  openModal({
+    title: '🔥 Firebase Setup',
+    sub: 'Get these values from your Firebase project console.',
+    wide: true,
+    body: `
+      <!-- Step-by-step guide -->
+      <details open style="margin-bottom:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:12px 16px">
+        <summary style="cursor:pointer;font-weight:700;font-size:13px;color:#f1f5f9;list-style:none">
+          📖 How to get Firebase credentials (click to expand)
+        </summary>
+        <div style="margin-top:12px;font-size:12.5px;color:#94a3b8;line-height:1.7">
+          <b style="color:#f1f5f9">Step 1.</b> Go to <a href="https://console.firebase.google.com" target="_blank" style="color:#60a5fa">console.firebase.google.com</a><br>
+          <b style="color:#f1f5f9">Step 2.</b> Click <b>Add project</b> → name it (e.g. <code>examsuite</code>) → Continue → Create project<br>
+          <b style="color:#f1f5f9">Step 3.</b> On the project dashboard click the <b>Web icon (&lt;/&gt;)</b> → Register app → copy the config object<br>
+          <b style="color:#f1f5f9">Step 4.</b> In the left sidebar go to <b>Build → Realtime Database</b> → Create database → Start in <b>test mode</b> → copy the database URL<br>
+          <b style="color:#f1f5f9">Step 5.</b> Go to <b>Build → Storage</b> → Get started → Start in test mode (for file uploads)<br>
+          <b style="color:#f1f5f9">Step 6.</b> Paste the values below and click Save.<br>
+          <div style="margin-top:8px;padding:8px 12px;background:rgba(96,165,250,.1);border-radius:8px;border:1px solid rgba(96,165,250,.2);font-size:11.5px">
+            💡 The free Spark plan gives: 1 GB Realtime DB, 5 GB Storage, 10 GB/month transfer — more than enough for a school exam system.
+          </div>
+        </div>
+      </details>
+
+      <!-- Config fields -->
+      <div class="form-grid" style="gap:10px">
+        <div class="field full">
+          <label>Firebase API Key <span style="color:#f87171">*</span></label>
+          <input id="fbApiKey" type="text" value="${esc(cfg.apiKey||'')}"
+            placeholder="AIzaSy..." autocomplete="off">
+          <span class="hint">From Firebase console → Project settings → Your apps → SDK setup and configuration</span>
+        </div>
+        <div class="field full">
+          <label>Project ID <span style="color:#f87171">*</span></label>
+          <input id="fbProjectId" type="text" value="${esc(cfg.projectId||'')}"
+            placeholder="my-examsuite-12345">
+        </div>
+        <div class="field full">
+          <label>Realtime Database URL <span style="color:#f87171">*</span></label>
+          <input id="fbDatabaseURL" type="text" value="${esc(cfg.databaseURL||'')}"
+            placeholder="https://my-examsuite-12345-default-rtdb.firebaseio.com">
+          <span class="hint">Build → Realtime Database → copy the URL at the top</span>
+        </div>
+        <div class="field">
+          <label>Auth Domain</label>
+          <input id="fbAuthDomain" type="text" value="${esc(cfg.authDomain||'')}"
+            placeholder="my-examsuite.firebaseapp.com">
+        </div>
+        <div class="field">
+          <label>Storage Bucket (for file uploads)</label>
+          <input id="fbStorageBucket" type="text" value="${esc(cfg.storageBucket||'')}"
+            placeholder="my-examsuite.appspot.com">
+        </div>
+        <div class="field">
+          <label>Messaging Sender ID</label>
+          <input id="fbMessagingSenderId" type="text" value="${esc(cfg.messagingSenderId||'')}"
+            placeholder="123456789012">
+        </div>
+        <div class="field">
+          <label>App ID</label>
+          <input id="fbAppId" type="text" value="${esc(cfg.appId||'')}"
+            placeholder="1:123456789:web:abc123">
+        </div>
+      </div>
+      <div style="margin-top:12px;padding:10px 13px;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.2);border-radius:9px;font-size:12px;color:#fbbf24">
+        ⚠️ These credentials are stored in <b>localStorage on this device only</b>. They are not shared with other users automatically — each admin device needs to configure Firebase once.
+      </div>`,
+    footer: `<button class="btn" data-close>Cancel</button>
+      <button class="btn" id="fbClear">Clear / Disable</button>
+      <button class="btn primary" id="fbSave">Save &amp; Enable</button>`,
+    onMount(modal) {
+      modal.querySelector('#fbClear').addEventListener('click', () => {
+        if (!confirm('Remove Firebase configuration from this device?')) return;
+        saveFirebaseCfg({});
+        closeModal(); renderFirebaseStatus();
+        toast('Firebase configuration removed');
+      });
+      modal.querySelector('#fbSave').addEventListener('click', () => {
+        const apiKey = document.getElementById('fbApiKey').value.trim();
+        const projectId = document.getElementById('fbProjectId').value.trim();
+        const databaseURL = document.getElementById('fbDatabaseURL').value.trim();
+        if (!apiKey || !projectId || !databaseURL) {
+          toast('API Key, Project ID and Database URL are required', 'error'); return;
+        }
+        const newCfg = {
+          apiKey, projectId, databaseURL,
+          authDomain:        document.getElementById('fbAuthDomain').value.trim(),
+          storageBucket:     document.getElementById('fbStorageBucket').value.trim(),
+          messagingSenderId: document.getElementById('fbMessagingSenderId').value.trim(),
+          appId:             document.getElementById('fbAppId').value.trim(),
+          enabled: true,
+          configuredAt: new Date().toISOString()
+        };
+        saveFirebaseCfg(newCfg);
+        closeModal(); renderFirebaseStatus();
+        toast('Firebase configured — real-time features enabled');
+        /* Try to initialise Firebase immediately */
+        initFirebase(newCfg);
+      });
+    }
+  });
+});
+
+document.getElementById('btnFirebaseTest')?.addEventListener('click', () => {
+  const cfg = getFirebaseCfg();
+  if (!cfg.databaseURL) { toast('Configure Firebase first', 'error'); return; }
+  /* Write a test record */
+  const url = cfg.databaseURL.replace(/\/$/, '') + '/_test/ping.json';
+  fetch(url, { method: 'PUT', body: JSON.stringify({ ts: Date.now(), by: 'admin' }) })
+    .then(r => r.ok ? toast('✓ Firebase connection successful') : Promise.reject('HTTP ' + r.status))
+    .catch(err => toast('Connection failed: ' + err, 'error'));
+});
+
+/* ----------------------------------------------------------------
+   CLOUDINARY CONFIGURATION
+   ---------------------------------------------------------------- */
+document.getElementById('btnCloudinarySetup').addEventListener('click', () => {
+  const d = getSuiteData();
+  const cfg = d.cloudinary || {};
+  openModal({
+    title: '☁️ Cloudinary Setup',
+    sub: 'Free image and file hosting for question papers and school logo.',
+    wide: true,
+    body: `
+      <details open style="margin-bottom:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:12px 16px">
+        <summary style="cursor:pointer;font-weight:700;font-size:13px;color:#f1f5f9;list-style:none">
+          📖 How to get Cloudinary credentials (click to expand)
+        </summary>
+        <div style="margin-top:12px;font-size:12.5px;color:#94a3b8;line-height:1.7">
+          <b style="color:#f1f5f9">Step 1.</b> Go to <a href="https://cloudinary.com" target="_blank" style="color:#60a5fa">cloudinary.com</a> → Sign up free<br>
+          <b style="color:#f1f5f9">Step 2.</b> On the Dashboard you'll see your <b>Cloud Name</b> — copy it<br>
+          <b style="color:#f1f5f9">Step 3.</b> Go to <b>Settings → Upload</b> → scroll to <b>Upload presets</b> → click <b>Add upload preset</b><br>
+          <b style="color:#f1f5f9">Step 4.</b> Set <b>Signing mode = Unsigned</b> → save → copy the preset name<br>
+          <b style="color:#f1f5f9">Step 5.</b> Paste both values below.<br>
+          <div style="margin-top:8px;padding:8px 12px;background:rgba(96,165,250,.1);border-radius:8px;border:1px solid rgba(96,165,250,.2);font-size:11.5px">
+            💡 Free plan: 25 GB storage, 25 GB/month bandwidth — plenty for question papers and logos.
+          </div>
+        </div>
+      </details>
+
+      <div class="form-grid" style="gap:10px">
+        <div class="field full">
+          <label>Cloud Name <span style="color:#f87171">*</span></label>
+          <input id="cdnCloudName" value="${esc(cfg.cloudName||'')}" placeholder="e.g. dxyz1234a">
+          <span class="hint">Found on your Cloudinary Dashboard, top-left</span>
+        </div>
+        <div class="field full">
+          <label>Upload Preset <span style="color:#f87171">*</span></label>
+          <input id="cdnUploadPreset" value="${esc(cfg.uploadPreset||'')}" placeholder="e.g. examsuite_unsigned">
+          <span class="hint">Settings → Upload → Upload presets → must be set to Unsigned</span>
+        </div>
+        <div class="field">
+          <label>API Key (optional — for signed uploads)</label>
+          <input id="cdnApiKey" value="${esc(cfg.apiKey||'')}" placeholder="123456789012345">
+        </div>
+        <div class="field">
+          <label>Default folder (optional)</label>
+          <input id="cdnFolder" value="${esc(cfg.folder||'examsuite')}" placeholder="examsuite">
+          <span class="hint">All uploads go into this Cloudinary folder</span>
+        </div>
+      </div>`,
+    footer: `<button class="btn" data-close>Cancel</button>
+      <button class="btn" id="cdnClear">Clear</button>
+      <button class="btn primary" id="cdnSave">Save</button>`,
+    onMount(modal) {
+      modal.querySelector('#cdnClear').addEventListener('click', () => {
+        const d2 = getSuiteData(); d2.cloudinary = {}; saveSuiteData(d2);
+        closeModal(); renderCloudinaryStatus(); toast('Cloudinary configuration removed');
+      });
+      modal.querySelector('#cdnSave').addEventListener('click', () => {
+        const cloudName    = document.getElementById('cdnCloudName').value.trim();
+        const uploadPreset = document.getElementById('cdnUploadPreset').value.trim();
+        if (!cloudName || !uploadPreset) { toast('Cloud Name and Upload Preset are required', 'error'); return; }
+        const d2 = getSuiteData();
+        d2.cloudinary = {
+          cloudName, uploadPreset,
+          apiKey:  document.getElementById('cdnApiKey').value.trim(),
+          folder:  document.getElementById('cdnFolder').value.trim() || 'examsuite',
+          enabled: true
+        };
+        saveSuiteData(d2);
+        closeModal(); renderCloudinaryStatus();
+        toast('Cloudinary configured — file uploads enabled');
+      });
+    }
+  });
+});
+
+/* ----------------------------------------------------------------
+   FIREBASE INIT (called after config saved or on page load)
+   ---------------------------------------------------------------- */
+function initFirebase(cfg) {
+  if (!cfg || !cfg.apiKey || !cfg.projectId) return;
+  /* Load Firebase SDK lazily */
+  if (window.__fbInitDone) return;
+  const urls = [
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js',
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-database-compat.js',
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js',
+    'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js',
+  ];
+  let loaded = 0;
+  urls.forEach(src => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => {
+      loaded++;
+      if (loaded === urls.length) {
+        try {
+          if (!firebase.apps.length) {
+            firebase.initializeApp(cfg);
+          }
+          window.__fbInitDone = true;
+          window.__fbDB = firebase.database();
+          window.__fbStorage = firebase.storage();
+          window.__fbAuth   = firebase.auth();
+          console.log('ExamSuite: Firebase initialized ✓');
+          /* Notify all open tools via BroadcastChannel */
+          try {
+            const bc = new BroadcastChannel('examsuite_firebase');
+            bc.postMessage({ type: 'firebase_ready', cfg });
+            bc.close();
+          } catch(e) {}
+        } catch(err) {
+          console.error('Firebase init error:', err);
+        }
+      }
+    };
+    document.head.appendChild(s);
+  });
+}
+
+function showApp() {
+  document.getElementById('loginWrap').style.display = 'none';
+  document.getElementById('appShell').hidden = false;
+  session = getSession();
+  renderBanner();
+  renderStats();
+  renderTools();
+  renderUsers();
+  renderFirebaseStatus();
+  renderCloudinaryStatus();
+  /* Auto-init Firebase if already configured */
+  const fbCfg = getFirebaseCfg();
+  if (fbCfg.apiKey) initFirebase(fbCfg);
 }
 
 init();

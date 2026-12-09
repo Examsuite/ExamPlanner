@@ -164,10 +164,16 @@ function render(){
     inp.addEventListener('change',e=>{
       const f=e.target.files?.[0];if(!f)return;
       const cid=inp.dataset.cid,sl=inp.dataset.sl;
-      const r=new FileReader();r.onload=()=>{
-        setFile(cid,sl,curDate,{name:f.name,dataUrl:String(r.result),type:f.type,uploaded:new Date().toISOString()});
-        render();toast('File uploaded: '+f.name);
-      };r.readAsDataURL(f);
+      const label=inp.closest('label');
+      if(label){label.textContent='Uploading…';}
+      uploadFile(f,'questions/'+cid+'/'+(sl||'g')+'/'+curDate+'/'+f.name)
+        .then(url=>{
+          setFile(cid,sl,curDate,{name:f.name,dataUrl:url,type:f.type,
+            uploaded:new Date().toISOString(),isCloudUrl:!url.startsWith('data:')});
+          render();toast('File uploaded: '+f.name);
+        })
+        .catch(err=>toast('Upload failed: '+err.message,'error'))
+        .finally(()=>{if(label){label.textContent='Upload paper';}});
     });
   });
   document.getElementById('mainView').querySelectorAll('[data-view]').forEach(btn=>{

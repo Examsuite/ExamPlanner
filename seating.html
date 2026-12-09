@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Seating Plan — ExamSuite</title>
 <link rel="stylesheet" href="tool.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 .room-tabs{display:flex;gap:7px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin}
 .room-tab{appearance:none;border:1px solid #d1d5db;background:#fff;border-radius:11px;padding:8px 13px;text-align:left;min-width:140px;cursor:pointer}
@@ -773,7 +774,31 @@ function buildPrintHTML(excludeAbsent, showClass=true) {
         <div style="font-size:6.5pt;color:#374151;line-height:1.4">
           ${(()=>{ const cred=getRoomCredentials(room.id,room.name); return '<b>Room Login for Attendance</b><br>Username: <code style=background:#f1f5f9;padding:0 3px;border-radius:3px>'+esc(cred.username)+'</code> &nbsp; PIN: <code style=background:#f1f5f9;padding:0 3px;border-radius:3px;letter-spacing:.1em>'+esc(cred.pin)+'</code>'; })()}
         </div>
-        <div style="font-size:6pt;color:#94a3b8">© Devkota Sir · ExamSuite</div>
+        <div style="font-size:6pt;color:#94a3b8">
+          ${(()=>{
+            const cred = getRoomCredentials(room.id, room.name);
+            const baseUrl = (window.location.origin + window.location.pathname).replace('seating.html','');
+            const url = baseUrl + 'attendance.html?room=' + encodeURIComponent(room.id)
+              + '&u=' + encodeURIComponent(cred.username)
+              + '&p=' + encodeURIComponent(cred.pin);
+            /* Try QR code generation */
+            try {
+              const canvas = document.createElement('canvas');
+              new QRCode(canvas, { text: url, width: 80, height: 80, correctLevel: QRCode.CorrectLevel.M });
+              const dataUrl = canvas.toDataURL('image/png');
+              return '<div style="display:flex;align-items:flex-end;gap:4mm">'
+                + '<img src="'+dataUrl+'" style="width:16mm;height:16mm;border:.3mm solid #ccc;flex:0 0 16mm">'
+                + '<div style="font-size:5.5pt;color:#374151;line-height:1.5">'
+                + '<b style="font-size:6.5pt">Room Attendance Login</b><br>'
+                + 'Scan QR to open attendance sheet<br>'
+                + 'User: <code style="background:#f1f5f9;padding:0 2px">'+esc(cred.username)+'</code>'
+                + ' &nbsp;PIN: <code style="background:#f1f5f9;padding:0 2px;letter-spacing:.08em">'+esc(cred.pin)+'</code>'
+                + '</div></div>';
+            } catch(e) {
+              return 'Room Login — User: '+esc(cred.username)+' PIN: '+esc(cred.pin);
+            }
+          })()}
+        </div>
       </div>
     </div>`;
   }).join('');

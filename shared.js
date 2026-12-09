@@ -72,7 +72,13 @@ function emptyData(){
     copyLog:{},      /* {date:{counted:{secId:n},dist:{classId:[{teacher,subject,count}]}}} */
     absentLog:{},    /* {date:{secId:[rolls]}} */
     questions:{},    /* {classId:{sectionId?:{date:fileInfo}}} */
-    users:[]         /* [{id,name,username,role,passwordHash}] — admin-managed */
+    users:[],         /* [{id,name,username,role,passwordHash}] — admin-managed */
+    cloudinary:{     /* {cloudName:'', uploadPreset:'', apiKey:''} — admin-configured */
+      cloudName: '',
+      uploadPreset: '',
+      apiKey: '',
+      enabled: false
+    }
   };
 }
 
@@ -660,6 +666,146 @@ function toggleTheme(){
   const next = getTheme()==='dark'?'light':'dark';
   try{ localStorage.setItem('examsuite.theme', next); }catch(e){}
   applyTheme(next);
+}
+
+/* ============================================================
+   FIREBASE REALTIME HELPERS — available to all tools
+   ============================================================ */
+
+function getFirebaseCfg() {
+  return getSuiteState()?.firebase || {};
+}
+
+function isFirebaseReady() {
+  return !!(window.__fbDB && window.__fbInitDone);
+}
+
+/* Upload a file to Firebase Storage and return download URL */
+async function uploadToFirebase(file, path) {
+  if (!isFirebaseReady() || !window.__fbStorage) throw new Error('Firebase not ready');
+  const ref = window.__fbStorage.ref(path);
+  await ref.put(file);
+  return await ref.getDownloadURL();
+}
+
+/* Upload a file to Cloudinary and return secure URL */
+async function uploadToCloudinary(file, folder) {
+  const d = getSuiteData();
+  const cfg = d.cloudinary || {};
+  if (!cfg.cloudName || !cfg.uploadPreset) throw new Error('Cloudinary not configured');
+  const fd = new FormData();
+  fd.append('file', file);
+  fd.append('upload_preset', cfg.uploadPreset);
+  fd.append('folder', folder || cfg.folder || 'examsuite');
+  const res = await fetch(
+    'https://api.cloudinary.com/v1_1/' + cfg.cloudName + '/auto/upload',
+    { method: 'POST', body: fd }
+  );
+  if (!res.ok) throw new Error('Cloudinary upload failed: ' + res.status);
+  const json = await res.json();
+  return json.secure_url;
+}
+
+/* Send a notification to Firebase (from invigilator room) */
+function sendRoomNotification(roomId, roomName, type, message) {
+  if (!isFirebaseReady()) {
+    /* Fallback: BroadcastChannel for same-device testing */
+    try {
+      const bc = new BroadcastChannel('examsuite_notifications');
+      bc.postMessage({ roomId, roomName, type, message, ts: Date.now(), id: uid('notif') });
+      bc.close();
+    } catch(e) {}
+    return Promise.resolve();
+  }
+  const notif = { roomId, roomName, type, message, ts: Date.now(), id: uid('notif'), read: false };
+  return window.__fbDB.ref('notifications/' + notif.id).set(notif);
+}
+
+/* Subscribe to notifications (for coordinator/admin panel) */
+function subscribeToNotifications(callback) {
+  if (isFirebaseReady()) {
+    window.__fbDB.ref('notifications').orderByChild('ts').limitToLast(50)
+      .on('value', snap => {
+        const items = [];
+        snap.forEach(child => items.push(child.val()));
+        callback(items.reverse());
+      });
+  } else {
+    /* Fallback: BroadcastChannel */
+    try {
+      const bc = new BroadcastChannel('examsuite_notifications');
+      bc.onmessage = e => callback([e.data]);
+    } catch(e) {}
+  }
+}
+
+/* Mark notification as read */
+function markNotificationRead(notifId) {
+  if (isFirebaseReady()) {
+    window.__fbDB.ref('notifications/' + notifId + '/read').set(true);
+  }
+}
+
+/* Send admin message / broadcast to all rooms */
+function sendAdminBroadcast(adminName, message, targetRoomId) {
+  const msg = {
+    id: uid('msg'),
+    from: adminName || 'Admin',
+    message,
+    targetRoomId: targetRoomId || 'all',
+    ts: Date.now(),
+    type: 'admin_message',
+    read: false
+  };
+  if (isFirebaseReady()) {
+    return window.__fbDB.ref('admin_messages/' + msg.id).set(msg);
+  } else {
+    try {
+      const bc = new BroadcastChannel('examsuite_admin_msgs');
+      bc.postMessage(msg); bc.close();
+    } catch(e) {}
+    return Promise.resolve();
+  }
+}
+
+/* Subscribe to admin messages (for invigilator rooms) */
+function subscribeToAdminMessages(roomId, callback) {
+  if (isFirebaseReady()) {
+    window.__fbDB.ref('admin_messages').orderByChild('ts').limitToLast(20)
+      .on('value', snap => {
+        const items = [];
+        snap.forEach(child => {
+          const v = child.val();
+          if (v.targetRoomId === 'all' || v.targetRoomId === roomId) items.push(v);
+        });
+        callback(items.reverse());
+      });
+  } else {
+    try {
+      const bc = new BroadcastChannel('examsuite_admin_msgs');
+      bc.onmessage = e => {
+        const v = e.data;
+        if (v.targetRoomId === 'all' || v.targetRoomId === roomId) callback([v]);
+      };
+    } catch(e) {}
+  }
+}
+
+/* Upload file: tries Firebase Storage first, falls back to Cloudinary, then base64 */
+async function uploadFile(file, path) {
+  if (isFirebaseReady() && window.__fbStorage) {
+    return await uploadToFirebase(file, path);
+  }
+  const d = getSuiteData();
+  if (d.cloudinary?.cloudName && d.cloudinary?.uploadPreset) {
+    return await uploadToCloudinary(file, 'examsuite');
+  }
+  /* Final fallback: base64 inline (stored in localStorage) */
+  return new Promise(resolve => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.readAsDataURL(file);
+  });
 }
 
 console.log('ExamSuite shared.js loaded');

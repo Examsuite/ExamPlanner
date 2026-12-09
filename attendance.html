@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Attendance & Copy Tally — ExamSuite</title>
 <link rel="stylesheet" href="tool.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <style>
 /* On-screen attendance page preview */
 .att-page-wrap{
@@ -25,6 +26,11 @@
 .att-tbl td.hatch{background:repeating-linear-gradient(45deg,#fff,#fff 1mm,#ccc 1mm,#ccc 1.5mm);-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .att-tbl tr.sig-row td{font-weight:800;text-align:center;font-size:9pt;height:11mm;vertical-align:bottom;padding-bottom:1.5mm}
 .att-preview{background:#e8edf5;padding:16px;border-radius:12px;overflow:auto;margin-top:14px}
+
+.alert-btn{display:flex;align-items:center;gap:7px;padding:9px 14px;border-radius:10px;border:1.5px solid;background:#fff;cursor:pointer;font-size:12.5px;font-weight:700;width:100%;text-align:left;transition:background .12s}
+.alert-btn:hover{filter:brightness(.96)}
+.admin-msg-card{background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:11px 14px;margin-bottom:7px;font-size:12.5px}
+.admin-msg-card.urgent{background:#fef2f2;border-color:#fecaca}
 </style>
 </head>
 <body>
@@ -69,6 +75,29 @@
       </div>
     </div>
     <div class="att-preview" id="attPreview"></div>
+
+    <!-- INVIGILATOR ALERT PANEL -->
+    <div class="panel" style="margin-top:14px" id="alertPanel">
+      <div class="panel-head">
+        <h2>🔔 Send alert to coordinator</h2>
+        <div id="adminMsgBadge" style="display:none;font-size:11.5px;padding:3px 10px;border-radius:999px;background:rgba(239,68,68,.15);color:#ef4444;font-weight:700">New message!</div>
+      </div>
+      <div class="panel-body" style="display:grid;grid-template-columns:1fr 1fr;gap:7px">
+        <button class="alert-btn" style="border-color:#fde68a;color:#78350f" data-alert="paper">📋 Question paper issue</button>
+        <button class="alert-btn" style="border-color:#bfdbfe;color:#1e40af" data-alert="sheet">📄 Extra sheets needed</button>
+        <button class="alert-btn" style="border-color:#a7f3d0;color:#065f46" data-alert="break">☕ Short break needed</button>
+        <button class="alert-btn" style="border-color:#fecaca;color:#991b1b" data-alert="urgent">🚨 URGENT — need help</button>
+        <div style="grid-column:1/-1;display:flex;gap:7px">
+          <input type="text" id="customAlertMsg" placeholder="Or type a custom message…" style="flex:1;height:36px;padding:4px 10px;border:1px solid #d1d5db;border-radius:7px;font-size:12px">
+          <button class="btn primary" id="btnSendCustom">Send</button>
+        </div>
+      </div>
+      <!-- Admin messages received -->
+      <div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line)">
+        <div style="font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:8px">Messages from coordinator/admin:</div>
+        <div id="adminMsgList"><p class="muted small">No messages yet.</p></div>
+      </div>
+    </div>
     <div class="muted-card" style="border:1px dashed #d1d5db;border-radius:10px;padding:12px 16px;color:#64748b;font-size:12px;margin-top:12px">
       <b>How it works:</b> each room gets one or more landscape A4 pages.
       Students sign in the box under each exam date. Hatched (shaded) boxes = that class has no exam that day.
@@ -496,7 +525,81 @@ function openModal({ title, wide, body, footer }) {
 function mEsc(e) { if (e.key === 'Escape') closeModal(); }
 function closeModal() { if (!activeModal) return; activeModal = null; document.getElementById('modalRoot').innerHTML = ''; document.removeEventListener('keydown', mEsc); }
 
+
+/* ---- Invigilator alert system ---- */
+function getThisRoomId() {
+  /* Try URL param first (from QR scan) */
+  const params = new URLSearchParams(window.location.search);
+  return params.get('room') || (data.rooms && data.rooms.find(r => r.enabled !== false)?.id) || null;
+}
+function getThisRoomName() {
+  const id = getThisRoomId();
+  return (data.rooms || []).find(r => r.id === id)?.name || 'Room';
+}
+
+document.querySelectorAll('[data-alert]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const type = btn.dataset.alert;
+    const labels = { paper:'Question paper issue in room', sheet:'Extra answer sheets needed', break:'Short break requested', urgent:'URGENT — Coordinator please come immediately' };
+    const msg = labels[type] || type;
+    sendRoomNotification(getThisRoomId(), getThisRoomName(), type, msg)
+      .then(() => toast('Alert sent to coordinator'))
+      .catch(err => toast('Could not send: ' + err.message, 'error'));
+  });
+});
+
+document.getElementById('btnSendCustom')?.addEventListener('click', () => {
+  const msg = document.getElementById('customAlertMsg').value.trim();
+  if (!msg) return;
+  sendRoomNotification(getThisRoomId(), getThisRoomName(), 'message', msg)
+    .then(() => { toast('Message sent'); document.getElementById('customAlertMsg').value = ''; })
+    .catch(err => toast('Failed: ' + err.message, 'error'));
+});
+
+/* Subscribe to admin messages for this room */
+function startAdminMsgListener() {
+  const roomId = getThisRoomId();
+  subscribeToAdminMessages(roomId, msgs => {
+    const list = document.getElementById('adminMsgList');
+    const badge = document.getElementById('adminMsgBadge');
+    if (!list) return;
+    if (!msgs.length) { list.innerHTML = '<p class="muted small">No messages yet.</p>'; return; }
+    const unread = msgs.filter(m => !m.read).length;
+    if (badge) { badge.style.display = unread ? '' : 'none'; badge.textContent = unread + ' new message' + (unread>1?'s':'') + '!'; }
+    list.innerHTML = msgs.map(m =>
+      '<div class="admin-msg-card ' + (m.msgType === 'urgent' ? 'urgent' : '') + '">'
+      + '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px">'
+        + '<b>' + esc(m.from || 'Admin') + '</b>'
+        + '<span style="font-size:10.5px;color:#94a3b8">' + new Date(m.ts).toLocaleTimeString() + '</span>'
+      + '</div>'
+      + '<div>' + esc(m.message) + '</div>'
+      + (m.fileUrl ? '<a href="' + esc(m.fileUrl) + '" target="_blank" style="font-size:11.5px;color:#2563eb;margin-top:4px;display:block">📎 View attachment</a>' : '')
+      + '</div>'
+    ).join('');
+  });
+}
+
+/* Auto-login from QR scan URL params */
+(function autoLoginFromQR() {
+  const params = new URLSearchParams(window.location.search);
+  const u = params.get('u'), p = params.get('p');
+  if (u && p) {
+    const user = (getSuiteData().users || []).find(x => x.username.toLowerCase() === u.toLowerCase());
+    if (user && hashPassword(u, p) === user.passwordHash) {
+      setSession({...user, roles: user.roles || [user.role]});
+      /* Skip login gate */
+      document.getElementById('loginGate').style.display = 'none';
+    }
+  }
+})();
+
 init();
+
+/* Start listening for admin messages after app loads */
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(startAdminMsgListener, 1500);
+});
+
 </script>
 </body>
 </html>

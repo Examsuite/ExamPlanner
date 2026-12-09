@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notification Center — ExamSuite</title>
+<link rel="stylesheet" href="tool.css">
+<style>
+.notif-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 16px;margin-bottom:8px;display:flex;align-items:flex-start;gap:12px;transition:border-color .15s}
+.notif-card.unread{border-left:4px solid var(--brand);background:var(--brand-soft)}
+.notif-card.unread.urgent{border-left-color:#ef4444;background:#fef2f2}
+html[data-theme="dark"] .notif-card.unread{background:var(--surface-2)}
+.notif-icon{width:38px;height:38px;border-radius:10px;display:grid;place-items:center;font-size:18px;flex:0 0 38px}
+.notif-type-paper{background:#fef3c7}.notif-type-sheet{background:#eff6ff}.notif-type-break{background:#f0fdf4}.notif-type-urgent{background:#fef2f2}.notif-type-message{background:#fdf4ff}.notif-type-admin{background:#f0f9ff}
+.notif-time{font-size:11px;color:var(--faint);white-space:nowrap}
+.room-badge{display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:700;background:var(--brand-soft);color:var(--brand-dark)}
+.send-panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px}
+.msg-type-btn{display:flex;flex-direction:column;align-items:center;gap:5px;padding:10px;border:2px solid var(--line);border-radius:10px;cursor:pointer;font-size:11.5px;font-weight:700;background:var(--surface);transition:border-color .15s}
+.msg-type-btn:hover,.msg-type-btn.selected{border-color:var(--brand);background:var(--brand-soft);color:var(--brand-dark)}
+.pulse{animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.sound-btn{width:34px;height:34px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);cursor:pointer;font-size:16px;display:grid;place-items:center}
+</style>
+</head>
+<body>
+<div class="login-gate" id="loginGate" style="display:none">
+  <form class="login-card" id="loginForm">
+    <h1>Notification Center</h1>
+    <p>For coordinators, runners and admin</p>
+    <label>Username</label><input type="text" id="lgU" autocomplete="username" required>
+    <label>Password</label><input type="password" id="lgP" required>
+    <div class="login-err" id="lgErr"></div>
+    <button class="btn primary" type="submit">Log in</button>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <div class="topbar"><div class="topbar-inner">
+    <div class="tool-brand">
+      <div class="tool-icon-wrap" style="background:linear-gradient(135deg,#ef4444,#b91c1c)">🔔</div>
+      <div>
+        <div class="tool-brand-name">Notification Center</div>
+        <div class="tool-brand-sub">Exam day communications</div>
+      </div>
+    </div>
+    <div class="top-actions">
+      <div id="projWidget" style="display:contents"></div>
+      <button class="theme-btn" id="themeBtn" onclick="toggleTheme()">☾</button>
+      <button class="sound-btn" id="btnSound" title="Toggle sound alerts">🔔</button>
+      <span id="connStatus" style="font-size:11.5px;padding:3px 10px;border-radius:999px;font-weight:700;background:rgba(148,163,184,.15);color:#94a3b8">● Connecting…</span>
+      <a href="index.html" class="btn secondary">← Dashboard</a>
+    </div>
+  </div></div>
+
+  <main>
+    <div style="display:grid;grid-template-columns:1fr 380px;gap:16px;align-items:start">
+
+      <!-- LEFT: Live notifications feed -->
+      <div>
+        <div class="page-head">
+          <div>
+            <h1>Live notifications</h1>
+            <p>All invigilator alerts appear here in real-time with sound.</p>
+          </div>
+          <div class="actions">
+            <button class="btn small" id="btnMarkAllRead">Mark all read</button>
+            <button class="btn small" id="btnClearRead">Clear read</button>
+          </div>
+        </div>
+        <div id="notifFeed" style="max-height:calc(100vh - 220px);overflow:auto"></div>
+      </div>
+
+      <!-- RIGHT: Send message to rooms -->
+      <div>
+        <div class="send-panel">
+          <h2 style="margin-bottom:14px">📤 Send to invigilators</h2>
+          <div class="field" style="margin-bottom:10px">
+            <label>Target room</label>
+            <select id="msgTargetRoom" style="height:36px">
+              <option value="all">All rooms (broadcast)</option>
+            </select>
+          </div>
+          <div style="font-size:11.5px;font-weight:700;color:var(--muted);margin-bottom:8px">Message type</div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:7px;margin-bottom:12px" id="msgTypeGrid">
+            <button class="msg-type-btn selected" data-mtype="info">ℹ️<span>Info</span></button>
+            <button class="msg-type-btn" data-mtype="urgent">🚨<span>Urgent</span></button>
+            <button class="msg-type-btn" data-mtype="question">📋<span>Question update</span></button>
+            <button class="msg-type-btn" data-mtype="time">⏱<span>Time alert</span></button>
+            <button class="msg-type-btn" data-mtype="sheet">📄<span>Extra sheets</span></button>
+            <button class="msg-type-btn" data-mtype="general">💬<span>General</span></button>
+          </div>
+          <div class="field" style="margin-bottom:10px">
+            <label>Message text</label>
+            <textarea id="msgText" rows="3" placeholder="Type your message to invigilator(s)…" style="min-height:80px"></textarea>
+          </div>
+          <div class="field" style="margin-bottom:12px">
+            <label>Attach file / image (optional)</label>
+            <input type="file" id="msgFile" accept="image/*,.pdf,.md,.tex">
+          </div>
+          <button class="btn primary" id="btnSendMsg" style="width:100%;height:40px">Send message</button>
+        </div>
+
+        <!-- Quick action buttons -->
+        <div class="send-panel">
+          <h2 style="margin-bottom:12px">⚡ Quick alerts</h2>
+          <div style="display:flex;flex-direction:column;gap:7px">
+            <button class="btn" data-quick="⏱ 30 minutes remaining for the exam." style="text-align:left">⏱ 30 min warning</button>
+            <button class="btn" data-quick="⏱ 15 minutes remaining for the exam." style="text-align:left">⏱ 15 min warning</button>
+            <button class="btn" data-quick="🛑 Exam time is over. Collect all answer copies now." style="text-align:left">🛑 Time over</button>
+            <button class="btn" data-quick="📋 Additional question papers are being sent to your room." style="text-align:left">📋 Extra papers coming</button>
+            <button class="btn" data-quick="✅ Exam starts now. All the best to students." style="text-align:left">✅ Exam starts now</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="modalRoot"></div>
+<script src="shared.js"></script>
+<script>
+'use strict';
+let data, session;
+let selectedMsgType = 'info';
+let soundEnabled = true;
+let notifications = [];
+
+/* ---- auth ---- */
+function init() {
+  data = getSuiteData();
+  initTheme();
+  const sess = getSession();
+  const allowed = sess && (
+    sess.role === 'admin' || sess.role === 'invig' ||
+    (Array.isArray(sess.roles) && (sess.roles.includes('admin') || sess.roles.includes('invig') || sess.roles.includes('coordinator')))
+  );
+  if (allowed) { session = sess; document.getElementById('loginGate').style.display = 'none'; showApp(); }
+  else document.getElementById('loginGate').style.display = 'grid';
+}
+
+document.getElementById('loginForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = document.getElementById('lgU').value.trim().toLowerCase();
+  const p = document.getElementById('lgP').value;
+  const user = data.users.find(x => x.username.toLowerCase() === u);
+  if (user && hashPassword(u, p) === user.passwordHash) {
+    setSession({...user, roles: user.roles || [user.role]});
+    session = user;
+    document.getElementById('loginGate').style.display = 'none';
+    showApp();
+  } else {
+    document.getElementById('lgErr').textContent = 'Wrong username or password.';
+  }
+});
+
+function showApp() {
+  document.getElementById('app').hidden = false;
+  initProjectWidget(() => data, (newData) => { data = newData; });
+  populateRoomDropdown();
+  startListening();
+  renderFeed();
+}
+
+/* ---- populate room dropdown ---- */
+function populateRoomDropdown() {
+  const sel = document.getElementById('msgTargetRoom');
+  const rooms = (data.rooms || []).filter(r => r.enabled !== false);
+  sel.innerHTML = '<option value="all">All rooms (broadcast)</option>'
+    + rooms.map(r => '<option value="' + esc(r.id) + '">' + esc(r.name) + '</option>').join('');
+}
+
+/* ---- real-time listening ---- */
+function startListening() {
+  const statusEl = document.getElementById('connStatus');
+
+  subscribeToNotifications(items => {
+    notifications = items;
+    renderFeed();
+    /* Sound alert for new unread urgent */
+    const hasUrgent = items.some(n => !n.read && (n.type === 'urgent' || n.type === 'paper'));
+    if (hasUrgent && soundEnabled) playAlert(hasUrgent ? 'urgent' : 'normal');
+  });
+
+  /* Connection status */
+  if (window.__fbDB) {
+    statusEl.textContent = '● Live';
+    statusEl.style.background = 'rgba(74,222,128,.2)';
+    statusEl.style.color = '#4ade80';
+  } else {
+    statusEl.textContent = '● Local only';
+    statusEl.style.background = 'rgba(251,191,36,.15)';
+    statusEl.style.color = '#fbbf24';
+    /* Poll localStorage every 3s as fallback */
+    setInterval(() => {
+      const stored = JSON.parse(localStorage.getItem('examsuite_notif_cache') || '[]');
+      if (JSON.stringify(stored) !== JSON.stringify(notifications)) {
+        notifications = stored; renderFeed();
+      }
+    }, 3000);
+  }
+}
+
+/* ---- render notification feed ---- */
+function renderFeed() {
+  const feed = document.getElementById('notifFeed');
+  if (!notifications.length) {
+    feed.innerHTML = '<div style="text-align:center;padding:40px;color:var(--faint)">No notifications yet. Invigilators will appear here when they send alerts.</div>';
+    return;
+  }
+  const typeIcon = { paper:'📋', sheet:'📄', break:'☕', urgent:'🚨', message:'💬', admin_message:'📢', info:'ℹ️', time:'⏱', question:'📋', general:'💬' };
+  const typeLabel = { paper:'Question paper issue', sheet:'Extra sheets needed', break:'Break request', urgent:'URGENT', message:'Message', admin_message:'Admin broadcast', info:'Info', time:'Time alert', question:'Question update', general:'Message' };
+
+  feed.innerHTML = notifications.map(n => {
+    const icon = typeIcon[n.type] || '💬';
+    const label = typeLabel[n.type] || n.type;
+    const isUnread = !n.read;
+    const isUrgent = n.type === 'urgent';
+    const mins = Math.round((Date.now() - (n.ts || Date.now())) / 60000);
+    const timeAgo = mins < 1 ? 'just now' : mins + ' min ago';
+    return '<div class="notif-card ' + (isUnread ? 'unread' : '') + (isUrgent ? ' urgent' : '') + '" data-nid="' + esc(n.id) + '">'
+      + '<div class="notif-icon notif-type-' + (n.type || 'message') + '">' + icon + '</div>'
+      + '<div style="flex:1;min-width:0">'
+        + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">'
+          + '<span class="room-badge">' + esc(n.roomName || n.from || 'Room') + '</span>'
+          + '<span style="font-size:11px;font-weight:700;color:var(--muted)">' + esc(label) + '</span>'
+          + '<span class="notif-time">' + timeAgo + '</span>'
+          + (isUnread ? '<span style="width:7px;height:7px;border-radius:50%;background:var(--brand);flex:0 0 7px"></span>' : '')
+        + '</div>'
+        + '<div style="font-size:13px;font-weight:' + (isUrgent ? '800' : '600') + ';color:var(--ink)">' + esc(n.message || '') + '</div>'
+        + (n.fileUrl ? '<a href="' + esc(n.fileUrl) + '" target="_blank" style="font-size:11.5px;color:var(--brand);margin-top:4px;display:block">📎 Attached file</a>' : '')
+      + '</div>'
+      + '<div style="display:flex;flex-direction:column;gap:5px">'
+        + (isUnread ? '<button class="btn small" data-mark="' + esc(n.id) + '">✓ Read</button>' : '')
+        + '<button class="btn small danger" data-dismiss="' + esc(n.id) + '">✕</button>'
+      + '</div>'
+      + '</div>';
+  }).join('');
+
+  /* Wire mark-read and dismiss */
+  feed.querySelectorAll('[data-mark]').forEach(btn => {
+    btn.addEventListener('click', () => { markNotificationRead(btn.dataset.mark); });
+  });
+  feed.querySelectorAll('[data-dismiss]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      notifications = notifications.filter(n => n.id !== btn.dataset.dismiss);
+      if (window.__fbDB) window.__fbDB.ref('notifications/' + btn.dataset.dismiss).remove();
+      renderFeed();
+    });
+  });
+}
+
+/* ---- sound alerts ---- */
+function playAlert(type) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const freqs = type === 'urgent' ? [880, 660, 880, 660] : [440, 550];
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain); gain.connect(ctx.destination);
+      osc.frequency.value = freq;
+      osc.type = 'sine';
+      gain.gain.setValueAtTime(0.3, ctx.currentTime + i * 0.3);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.3 + 0.25);
+      osc.start(ctx.currentTime + i * 0.3);
+      osc.stop(ctx.currentTime + i * 0.3 + 0.3);
+    });
+  } catch(e) {}
+}
+
+document.getElementById('btnSound').addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  document.getElementById('btnSound').textContent = soundEnabled ? '🔔' : '🔕';
+  document.getElementById('btnSound').title = soundEnabled ? 'Sound on' : 'Sound off';
+  toast(soundEnabled ? 'Sound alerts on' : 'Sound alerts off');
+});
+
+/* ---- message type selector ---- */
+document.getElementById('msgTypeGrid').querySelectorAll('.msg-type-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.msg-type-btn').forEach(b => b.classList.remove('selected'));
+    btn.classList.add('selected');
+    selectedMsgType = btn.dataset.mtype;
+  });
+});
+
+/* ---- quick buttons ---- */
+document.querySelectorAll('[data-quick]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.getElementById('msgText').value = btn.dataset.quick;
+    document.getElementById('btnSendMsg').click();
+  });
+});
+
+/* ---- mark all read / clear ---- */
+document.getElementById('btnMarkAllRead').addEventListener('click', () => {
+  notifications.filter(n => !n.read).forEach(n => markNotificationRead(n.id));
+  notifications.forEach(n => { n.read = true; });
+  renderFeed();
+});
+
+document.getElementById('btnClearRead').addEventListener('click', () => {
+  notifications.filter(n => n.read).forEach(n => {
+    if (window.__fbDB) window.__fbDB.ref('notifications/' + n.id).remove();
+  });
+  notifications = notifications.filter(n => !n.read);
+  renderFeed();
+});
+
+/* ---- send message ---- */
+document.getElementById('btnSendMsg').addEventListener('click', async () => {
+  const text = document.getElementById('msgText').value.trim();
+  const targetRoom = document.getElementById('msgTargetRoom').value;
+  const fileInput = document.getElementById('msgFile');
+  const file = fileInput.files?.[0];
+  if (!text) { toast('Enter a message', 'error'); return; }
+
+  const btn = document.getElementById('btnSendMsg');
+  btn.disabled = true; btn.textContent = 'Sending…';
+
+  try {
+    let fileUrl = null;
+    if (file) {
+      fileUrl = await uploadFile(file, 'admin_messages/' + Date.now() + '_' + file.name);
+    }
+
+    const msg = {
+      id: uid('msg'),
+      from: session?.name || 'Coordinator',
+      message: text,
+      targetRoomId: targetRoom,
+      type: 'admin_message',
+      msgType: selectedMsgType,
+      ts: Date.now(),
+      read: false,
+      fileUrl: fileUrl || null
+    };
+
+    if (window.__fbDB) {
+      await window.__fbDB.ref('admin_messages/' + msg.id).set(msg);
+    } else {
+      await sendAdminBroadcast(session?.name || 'Coordinator', text, targetRoom);
+      /* Local broadcast fallback */
+      try {
+        const bc = new BroadcastChannel('examsuite_admin_msgs');
+        bc.postMessage(msg); bc.close();
+      } catch(e) {}
+    }
+
+    document.getElementById('msgText').value = '';
+    fileInput.value = '';
+    toast('Message sent to ' + (targetRoom === 'all' ? 'all rooms' : (data.rooms || []).find(r => r.id === targetRoom)?.name || targetRoom));
+  } catch(err) {
+    toast('Failed to send: ' + err.message, 'error');
+  }
+
+  btn.disabled = false; btn.textContent = 'Send message';
+});
+
+/* ---- modal ---- */
+let activeModal = null;
+function openModal({ title, wide, body, footer }) {
+  closeModal();
+  const root = document.getElementById('modalRoot');
+  root.innerHTML = '<div class="modal-bg" id="mBg" style="z-index:200"><div class="modal ' + (wide ? 'wide' : '') + '"><div class="modal-head"><div><h2>' + esc(title) + '</h2></div><button class="modal-close" id="mClose">×</button></div><div class="modal-body">' + body + '</div>' + (footer ? '<div class="modal-foot">' + footer + '</div>' : '') + '</div></div>';
+  activeModal = root.querySelector('.modal');
+  document.getElementById('mClose').addEventListener('click', closeModal);
+  document.getElementById('mBg').addEventListener('mousedown', e => { if (e.target.id === 'mBg') closeModal(); });
+}
+function closeModal() { if (!activeModal) return; activeModal = null; document.getElementById('modalRoot').innerHTML = ''; }
+
+init();
+</script>
+</body>
+</html>
